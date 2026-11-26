@@ -384,7 +384,7 @@ See `STATE.md` for detailed history of completed work.
 - [x] `StageAICommandRunner` + controller `RequestAssistantPrompt`, `RequestBuildPlan` (shared with the Sketch window), `RequestSetEnvironment` + `FStageEnvironmentCommand` (assistant weather/time/sky changes are undoable), `RunCapturingRejections`
 - [x] Panel `UStageAIAssistantWidget` + `DA_Panel_Assistant` (pop-up 560 × 720); Edit › Assistant › AI Assistant..., Window menu, toolbar ASSIST
 - [ ] Manual verification (Gevor): type in the panel (Enter, SEND, chips, CLEAR), add fixtures and Ctrl+Z them, store/play cues, weather and time with Ctrl+Z, exports, the online model with a real API key
-- [ ] Follow-ups: export completion reported in the chat (done in #115); several commands in one prompt (done in H4, #75); hanging added fixtures on truss (done in #117); Environment panel edits undoable (done in #116); conversation saved with scenes; more languages
+- [ ] Follow-ups: export completion reported in the chat (done in #115); several commands in one prompt (done in H4, #75); hanging added fixtures on truss (done in #117); Environment panel edits undoable (done in #116); conversation saved with scenes (done in #120); more languages
 
 ## Phase 21 — Armenian & English assistant, voice prompts, photo / scan import for Sketch to Stage (requested by Gevor 2026-10-22; STATE.md #44, ADR 0017)
 Decisions (Gevor, 2026-10-22): voice via OpenAI transcription (off by default, OPENAI_API_KEY); an offline Armenian grammar plus Armenian replies; photo import = a local edge pipeline, with an optional Claude vision reading, landing as editable strokes in the Sketch canvas.
@@ -957,3 +957,11 @@ Gevor's choices: automation tests on a harness game instance (not AFunctionalTes
 - [x] Aim the hung fixtures (STATE.md #119): fixed lights (par, profile, fresnel; no pan / tilt) focused at the deck area 150 cm above its top, Y kept within its width; moving heads, blinders, strobes, bars hang straight; measured before: all straight down (front pars lit the thrust floor under the truss); after -game Aim119: front pars 42.9° upstage, back pars 54.4° downstage onto X -200, Z 270; TrussHang +10 checks, two mutations caught
 - [ ] Follow-up: say which run by name when there are more than two; aim moving heads with a home focus (pan / tilt) instead of the plain hang; blinders towards the audience
 - [x] Armenian run words (STATE.md #118): measured «կախիր 2 լույս հետևի ֆերմայից» → front-most run, query "light հետևի"; lexicon առջև- / առաջի → front, հետևի / հետևից / հետին → back (whole words; հետևեն = follow stays out); TrussHang +7 checks, stem mutation caught
+
+## Phase 68 - Assistant conversation saved with the scene (requested by Gevor 2026-11-26; STATE.md #120; ADR 0016 §9)
+- [x] Measured first (-game Chat120Before, Concert): the v13 file had no conversation; New from Template kept the old chat and "them" (make them blue reached for the old stage's fixture IDs); Load showed the previous chat
+- [x] Scene format v14 "conversation" (role, text, knowledge reference), read as untrusted (InvalidChatEntries, 8000-character text, panel tags only, newest 200 lines); restored on every load, with the card, offer and memory of the stage before forgotten; not an unsaved change
+- [x] Never published: StagePackage::Write leaves it out, Read refuses a package with one, cloud sceneCheck accepts v14 and refuses a conversation
+- [x] Tests Scene.Conversation, Assistant.SceneConversation, Marketplace.Package.RoundTrip (three mutations fail them), suite 323/323, server 85/85; -game Chat120After / Chat120Relaunch
+- [ ] Gevor: talk to the assistant, save, open another stage, open the saved one again (and after a restart); the chat comes back with SHOW ME on answers
+- [ ] Follow-up: a quiet "saved with this stage" divider before restored lines; CLEAR asking to save when the conversation is all that changed

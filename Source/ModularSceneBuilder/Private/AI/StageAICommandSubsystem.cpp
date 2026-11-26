@@ -24,6 +24,7 @@
 #include "Report/StageBillOfMaterialsSubsystem.h"
 #include "Report/StageCableScheduleSubsystem.h"
 #include "Report/StagePatchSheetSubsystem.h"
+#include "Scene/StageSceneTypes.h"
 #include "Misc/Paths.h"
 #include "Subsystems/ShowControlSubsystem.h"
 #include "Subsystems/StageProfileSubsystem.h"
@@ -118,6 +119,48 @@ void UStageAICommandSubsystem::AddMessage(EStageAISpeaker Speaker, EStageAIOutco
 	{
 		Messages.RemoveAt(0, Messages.Num() - MaxMessages);
 	}
+	OnConversationChanged.Broadcast();
+}
+
+TArray<FStageSceneChatLine> UStageAICommandSubsystem::CaptureSceneConversation() const
+{
+	TArray<FStageSceneChatLine> Lines;
+	Lines.Reserve(Messages.Num());
+	for (const FStageAIMessage& Message : Messages)
+	{
+		FStageSceneChatLine& Line = Lines.AddDefaulted_GetRef();
+		Line.Role = Message.Speaker == EStageAISpeaker::User ? EStageSceneChatRole::User
+			: Message.Outcome == EStageAIOutcome::Succeeded ? EStageSceneChatRole::Done
+			: Message.Outcome == EStageAIOutcome::Refused ? EStageSceneChatRole::Refused
+			: EStageSceneChatRole::Answer;
+		Line.Text = Message.Text.ToString();
+		Line.Panel = Message.Reference.Panel;
+		Line.Control = Message.Reference.Control;
+		Line.SourceTitle = Message.Reference.SourceTitle;
+	}
+	return Lines;
+}
+
+void UStageAICommandSubsystem::RestoreSceneConversation(TConstArrayView<FStageSceneChatLine> Lines)
+{
+	Messages.Reset(FMath::Min(Lines.Num(), MaxMessages));
+	for (const FStageSceneChatLine& Line : Lines.Right(MaxMessages))
+	{
+		FStageAIMessage& Message = Messages.AddDefaulted_GetRef();
+		Message.Speaker = Line.Role == EStageSceneChatRole::User ? EStageAISpeaker::User : EStageAISpeaker::Assistant;
+		Message.Outcome = Line.Role == EStageSceneChatRole::Done ? EStageAIOutcome::Succeeded
+			: Line.Role == EStageSceneChatRole::Refused ? EStageAIOutcome::Refused
+			: EStageAIOutcome::Info;
+		Message.Text = FText::FromString(Line.Text);
+		Message.Reference.Panel = Line.Panel;
+		Message.Reference.Control = Line.Control;
+		Message.Reference.SourceTitle = Line.SourceTitle;
+	}
+	// These name fixtures, listings and plans of the stage that was open before; on another stage they would act on the wrong things.
+	PurchaseOffer.Reset();
+	Proposal.Reset();
+	LastListing.Invalidate();
+	Memory = FConversationMemory();
 	OnConversationChanged.Broadcast();
 }
 

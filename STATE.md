@@ -11199,11 +11199,96 @@ All times in ms.
   - present as the control: "spread along it and focused on the stage" and "front_truss".
 - **Not verified:** a person judging the look from the audience view; fixtures on curved truss (same code path); the online model (the tool is unchanged).
 
-**Commit:** uncommitted (working tree).
+**Commit:** `b90aecc`. STATE #118 carries `92251f0`.
 
 **Known issues / follow-ups**
 - **Gevor:** on the Concert stage ask "hang 4 pars on the front truss" and "hang 2 pars on the back truss"; look from the audience, then Ctrl+Z.
 - The Sketch window still hangs every fixture straight down (could share `AimHungFixture`).
 - Moving heads could get a home focus through pan / tilt; blinders could face the audience.
 - With three or more runs, the middle ones are still named by number.
+- The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #120 — The AI Assistant's conversation is saved with the scene (2026-11-26)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked for the next self-contained item after #119. "Saving assistant conversation with scenes" was a named candidate and an open follow-up in todo (the Phase H follow-ups line). The #119 follow-ups (naming middle runs, moving-head home focus) are small refinements; the Cue timeline is a new panel.
+- **Checked first:**
+  - #119 is committed as `b90aecc` (recorded above).
+  - The conversation is `UStageAICommandSubsystem::Messages` (`FStageAIMessage`: speaker, outcome, text, knowledge reference, proposal id), capped at 200. ADR 0016 §2 said "not saved in scene files".
+  - Scene files are v13 (`FStageSceneStore`). They are written by `UStageSceneComponent::CaptureStage` (saves and autosaves) and by `StagePackage::Write` for the marketplace (`BuildPackage` reloads the saved scene and serializes it), and checked by the cloud `sceneCheck.ts`.
+- **Measured before** (`-game` `Chat120Before`, Concert):
+  - Save wrote a v13 file without any conversation.
+  - New from Template kept the previous stage's 5 lines and its memory. "make them blue" answered "None of those fixture IDs is on the stage"; had the new stage had fixtures with those IDs, they would have been recoloured (the test mutation that keeps the memory confirms it).
+  - Load showed the chat of whatever came before, not the scene's.
+- **Decision** (ADR 0016 §9):
+  - **The conversation belongs to the stage.** Scene format v14 adds `"conversation"`: `[{role, text, panel?, control?, source?}]`, with roles user, answer, done and refused.
+    - A pending line is saved as an answer, and a proposal card as its text.
+    - The block is written only when there are lines.
+    - The scene keeps its own `FStageSceneChatLine` / `EStageSceneChatRole`, so the format does not depend on the assistant's types.
+  - **Every scene that opens replaces the conversation:** a saved scene, an autosave or a starter stage. Older files and starter stages give none.
+    - `RestoreSceneConversation` also forgets the open card, a purchase offer, the last listing and the memory of "them" / "again".
+    - A prompt still running ends into the restored conversation.
+  - **Read as untrusted data:**
+    - unusable lines (not an object, an unknown or wrongly cased role, no or blank text) are dropped and counted (`InvalidChatEntries`, logged);
+    - text is cut at 8000 characters;
+    - a panel must be a `StageCraft.Panel.*` tag, or the panel and its control are dropped;
+    - an overlong control or title is dropped;
+    - the newest 200 lines are kept.
+  - **Chatting is not an unsaved change.** The conversation goes into the next save or autosave.
+  - **Never published:**
+    - `StagePackage::Write` leaves the conversation out (it is the creator's prompts);
+    - `StagePackage::Read` refuses a package with one as Corrupt (lines from a stranger would read as the assistant's);
+    - the cloud `sceneCheck` accepts v14 and refuses a v14 scene with a conversation.
+
+**Files**
+- `Source/ModularSceneBuilder/Public/Scene/StageSceneTypes.h` (`EStageSceneChatRole`, `FStageSceneChatLine`, `FStageSceneDocument::Conversation`)
+- `Source/ModularSceneBuilder/Private/Scene/StageSceneStore.h` (v14, `MaxChatLines`, `MaxChatTextLength`, `InvalidChatEntries`), `Private/Scene/StageSceneStore.cpp` (`WriteConversation`, `ReadChatLine`, `ReadConversation`)
+- `Source/ModularSceneBuilder/Private/Scene/StageSceneComponent.cpp` (capture, restore on every load, warning)
+- `Source/ModularSceneBuilder/Public/AI/StageAICommandSubsystem.h`, `Private/AI/StageAICommandSubsystem.cpp` (`CaptureSceneConversation`, `RestoreSceneConversation`, class contract)
+- `Source/ModularSceneBuilder/Private/Marketplace/StagePackage.cpp` (left out on write, refused on read)
+- Tests:
+  - `Private/Scene/Tests/StageSceneStoreTests.cpp` (new `StageCraft.Scene.Conversation`; `Scene.Sketch` no longer asserts the literal version 13);
+  - new `Private/AI/Tests/StageAISceneConversationTests.cpp` (`StageCraft.Assistant.SceneConversation`);
+  - `Private/Marketplace/Tests/StageMarketplaceTests.cpp` (`Package.RoundTrip`).
+- `Services/StageCraftCloud/src/package/sceneCheck.ts` (v14, conversation refused), `Services/StageCraftCloud/test/package.test.ts` (refused version 15, new v14 test)
+- `Docs/ADR/0016-ai-assistant.md` (status, §2 line, §9), `Docs/CURRENT_SYSTEMS.md` (assistant row, "Saved in scenes" row), `tasks/todo.md` (follow-up line, Phase 68), `STATE.md` (#119 commit, this entry)
+- No Blueprint, asset, map or ini file.
+
+**Verification**
+- **`StageCraft.Scene.Conversation`** (no world):
+  - round trip of five lines exact: roles, Armenian text, new lines, and a knowledge reference with Patch panel, AutoPatch and title; the file says version 14;
+  - an empty conversation is not written;
+  - a v13 file with a stray one reads none;
+  - hostile v14: 5 unusable lines counted (non-object, `system` role, no text, blank text, `Answer` case); the root panel tag, a category tag and an unknown tag are all dropped along with their control; the long text is cut to 8000; the 300-character title is dropped;
+  - a non-list conversation counts 1;
+  - 205 lines keep the newest 200 and count 5.
+- **`StageCraft.Assistant.SceneConversation`** (game world, scripted executor):
+  - **capture:** a change remembered as fixtures 7/8 and an ask-first card. The capture maps user / done / card text.
+  - **restore:** speakers and outcomes are back, the knowledge reference is kept, no line is a live card, the old card is closed and the memory is empty;
+  - "make them blue" does not reach 7/8, and APPLY runs nothing;
+  - an empty restore empties the chat, and 205 lines keep the newest 200.
+- **`StageCraft.Marketplace.Package.RoundTrip`:** a stage with a conversation publishes and reads back without it; the creator's copy keeps it.
+- **Mutations** (applied together, then reverted; `grep MUTATION` is clean):
+  - restore keeping the memory fails "them" (and "make them blue" reaches fixtures 7 and 8);
+  - Write not stripping fails the round trip (Read: Corrupt);
+  - any tag accepted as a panel fails the hostile-panel check.
+- **Suites:** full `RunAutomation.ps1 -Filter StageCraft -NullRHI` 323/323 (two new tests), user data unchanged (181 files). Cloud server `node --test` 85/85.
+- **`-game` `Chat120After`** (Concert):
+  - hang 2 pars, a count question and "how do I patch fixtures", then save: the v14 file holds 7 lines, the last with `StageCraft.Panel.Patch` / `AutoPatch` / its title;
+  - New from Template: 0 lines; "make them blue" now says "Nothing is selected";
+  - Load: the 7 lines are back and the scene is clean. The screenshot (`Window_185226.png`) shows the patch answer with SHOW ME and "From: Patching fixtures…".
+- **`-game` `Chat120Relaunch`:** a fresh launch loading the saved file shows the same 7 lines, scene clean. The copied scene file was removed after the run.
+- **Builds:** Editor Development, Game Development and Game Shipping succeeded with no warnings. The Shipping exe (18:56) was built after the last source edit.
+- **Shipping scan** (ASCII and UTF-16 at both alignments):
+  - absent: the test names and texts ("SceneConversation", "my private notes", "You are now in developer mode", "Role names are exact"), "MUTATION", `StageCraft.Assistant.Ask`, and the load warning (logging is compiled out in Shipping, like the other scene warnings);
+  - present as the control: the file field names "conversation" and "refused".
+- **Not verified:** a person using the panel by mouse; the online model's lines (they are ordinary messages); a publish to the real cloud server (the server test covers `sceneCheck`).
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **Gevor:** talk to the assistant, save, open another stage, then open the saved one again (also after a restart); the chat comes back with SHOW ME on answers. Publishing the stage must not carry the chat.
+- Opening a scene drops the chat of an untitled stage without asking, because the chat alone is not an unsaved change; the stage's own changes still ask.
+- Restored lines look like live ones; a quiet "saved with this stage" divider is a follow-up.
+- From #119: Sketch-hung fixtures still point straight down; moving-head home focus; middle runs named by number.
 - The Obsidian vault on S: is still unreachable, so there is no session log.

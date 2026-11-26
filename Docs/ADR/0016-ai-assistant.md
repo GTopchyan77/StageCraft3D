@@ -1,6 +1,6 @@
 # ADR 0016: AI Assistant (chat panel and natural-language commands)
 
-- **Status:** accepted. See STATE.md #43; §6 amendment (STATE.md #114: bill of materials answers); §7 amendment (STATE.md #115: export completion in the chat); §8 amendment (STATE.md #117: fixtures hung on the truss; #118 Armenian run words; #119 fixed lights focused on the stage).
+- **Status:** accepted. See STATE.md #43; §6 amendment (STATE.md #114: bill of materials answers); §7 amendment (STATE.md #115: export completion in the chat); §8 amendment (STATE.md #117: fixtures hung on the truss; #118 Armenian run words; #119 fixed lights focused on the stage); §9 amendment (STATE.md #120: the conversation saved with the scene).
 - **Related:**
   - ADR 0015 §2.5 (sketch plans placed all or nothing, one undo step): the assistant places fixtures through the same plan and builder.
   - ADR 0011 §2.2 (cue requests), ADR 0012 / 0014 (report exports), ADR 0009 (outdoor environment).
@@ -42,7 +42,7 @@ Whichever way a command arrives, it goes through `StageAICommandSchema::Validate
 | `AModularPlayerController::RequestAssistantPrompt` | request bridge | the panel's single entry point |
 | `UStageAIAssistantWidget` | view | the text being typed (transient UI state only) |
 
-- The transcript lives in the world subsystem, not in the widget, so closing, floating or re-docking the panel keeps the conversation. It is per stage session and not saved in scene files.
+- The transcript lives in the world subsystem, not in the widget, so closing, floating or re-docking the panel keeps the conversation. It is per stage session and not saved in scene files (superseded by §9, STATE.md #120: it is saved with the scene and replaced when one opens).
 - The subsystem **never changes the stage**. Questions are answered read-only from `UStageSessionSubsystem`, `UShowControlSubsystem` and `UStageEnvironmentSubsystem`. Actions are handed to the executor that `RequestAssistantPrompt` passes in, which calls the runner.
 - The runner only calls requests that already exist (or are added here as requests: §2.4), so every action is checked by the GameMode and recorded in the history exactly as when the user clicks the matching button. The runner holds no rules.
 - One prompt is in flight at a time (§60). A second one is refused with a message rather than queued.
@@ -204,3 +204,44 @@ Remove `Source/ModularSceneBuilder/*/AI/`, the panel definition and its menu ent
 - **Refusal:** "hang 20 pars on the front truss" answered "room for 4 more".
 - **Undo:** Ctrl+Z removed the last add as one step.
 - **Tests:** `StageCraft.AI.TrussHang`.
+
+## 9. Amendment: the conversation is saved with the scene (STATE.md #120, 2026-11-26)
+
+**Measured before** (`-game` run `Chat120Before`, Concert starter stage):
+- **Save:** the v13 scene file had no conversation, so a fresh launch opened the scene with an empty chat.
+- **New from Template:** kept the previous stage's chat and its memory. "make them blue" then answered "None of those fixture IDs is on the stage". Had the new stage had fixtures with those IDs, it would have recoloured them. The test mutation that keeps the memory confirms it: fixtures 7 and 8 of the stage before are reached.
+- **Load:** showed whatever chat came before, not the loaded scene's.
+
+**Decision:**
+- **The conversation belongs to the stage.** Scene format v14 adds `"conversation"`: `[{role, text, panel?, control?, source?}]`, oldest first.
+  - Roles: `user`, `answer`, `done`, `refused`.
+  - A pending line is saved as the answer it reads as. A proposal card is saved as its text; APPLY belongs to the session.
+  - The block is written only when there are lines.
+  - The scene types keep their own `FStageSceneChatLine`, so the file format does not depend on the assistant's types.
+- **Every scene that opens replaces the conversation** (`RestoreSceneConversation`): a saved scene, an autosave or a starter stage. Older files and starter stages open with none.
+  - It also forgets what pointed into the stage before: the open card, a purchase offer, the last listing, and what "them" / "again" mean.
+  - A prompt still running ends into the restored conversation.
+- **Read as untrusted data:**
+  - an unusable line (not an object, an unknown or wrongly cased role, no or blank text) is dropped and counted (`InvalidChatEntries`, logged);
+  - text is cut at 8000 characters;
+  - a panel must be a `StageCraft.Panel.*` tag, or the panel and its control are dropped (SHOW ME only ever opens a real panel);
+  - an overlong control or title is dropped;
+  - of more than 200 lines (`MaxChatLines` = the panel's `MaxMessages`), the newest are kept.
+  - Restored lines are display text: nothing in them is run.
+- **Not an unsaved change:** asking a question does not mark the stage unsaved. The conversation is written with the next save or autosave.
+- **Never published:**
+  - `StagePackage::Write` leaves the conversation out (it is the creator's own prompts);
+  - `StagePackage::Read` refuses a package that has one as Corrupt, because lines from a stranger's package would read as the assistant's;
+  - the cloud `sceneCheck` mirrors that: v14 is accepted, and a v14 scene with a conversation is Corrupt.
+
+**Alternatives considered:**
+- Keep the chat per session and only clear it when a scene opens. Rejected: the requested feature is that the conversation stays with the stage.
+- Mark the stage unsaved on every line. Rejected: a question changes nothing on the stage, and the close prompt would nag.
+- Strip the conversation on read from packages instead of refusing. Rejected: the writer never produces one, and the package rules treat anything the writer would not produce as not written by StageCraft.
+
+**Verified** (`Chat120After`, `Chat120Relaunch`):
+- **Saved:** the v14 file holds 7 lines, including a knowledge answer with `StageCraft.Panel.Patch` / `AutoPatch`.
+- **New from Template:** opens with an empty chat; "make them blue" says nothing is selected.
+- **Load:** restores the 7 lines with SHOW ME and the citation; the scene stays clean.
+- **Fresh launch:** shows the same 7 lines.
+- **Tests:** `StageCraft.Scene.Conversation`, `StageCraft.Assistant.SceneConversation`, `StageCraft.Marketplace.Package.RoundTrip`; server `package.test.ts`.

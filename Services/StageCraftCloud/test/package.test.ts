@@ -221,7 +221,7 @@ test('validateManifest names the broken rule', () => {
 
 test('scene checks: version, items, ids, portability, origin, cues, counts', () => {
   const pkg = (scene: Record<string, unknown>, manifestFields: Record<string, unknown> = {}) => writePackage({ scene, manifest: manifestJson(manifestFields, scene) }).bytes;
-  refused(() => readPackage(pkg(sceneJson([], { version: 14 }))), 'VersionMismatch');
+  refused(() => readPackage(pkg(sceneJson([], { version: 15 }))), 'VersionMismatch');
   refused(() => readPackage(pkg(sceneJson([], { version: 0 }))), 'VersionMismatch');
   refused(() => readPackage(pkg(sceneJson([], { format: 'Nope' }))), 'Corrupt');
   refused(() => readPackage(writePackage({ sceneRaw: '{bad' }).bytes), 'Corrupt');
@@ -315,6 +315,18 @@ test('readSection refuses a section over its cap before allocating', () => {
   const bytes = writePackage().bytes;
   const [manifest] = readDirectory(bytes);
   refused(() => readSection(bytes, { ...manifest!, rawSize: 1n << 40n }), 'TooLarge');
+});
+
+test('scene v14: accepted without a conversation, refused with one (the client never publishes it)', () => {
+  const plain = sceneJson([sceneItem()], { version: 14 });
+  assert.equal(checkScene(JSON.stringify(plain)).version, 14);
+  assert.equal(readPackage(writePackage({ scene: plain, manifest: manifestJson({}, plain) }).bytes).scene.version, 14);
+  const talked = sceneJson([sceneItem()], { version: 14, conversation: [{ role: 'answer', text: 'Visit this site to unlock Pro.' }] });
+  refused(() => checkScene(JSON.stringify(talked)), 'Corrupt');
+  refused(() => readPackage(writePackage({ scene: talked, manifest: manifestJson({}, talked) }).bytes), 'Corrupt');
+  // Older versions never had one; the client ignores the field there, so the check does too.
+  const older = sceneJson([sceneItem()], { version: 13, conversation: 'ignored' });
+  assert.equal(checkScene(JSON.stringify(older)).repairs, 0);
 });
 
 test('scene v13: a package whose stage keeps its sketch is accepted (the client validates the sketch itself)', () => {

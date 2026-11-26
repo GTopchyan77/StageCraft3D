@@ -21,6 +21,7 @@
 #include "Sketch/StageSketchMath.h"
 #include "IO/StageAtomicFile.h"
 #include "Workspace/StageLayoutStore.h"
+#include "Workspace/StageWorkspaceTypes.h"
 
 namespace StageSceneStore
 {
@@ -1404,6 +1405,142 @@ namespace StageSceneStore
 		}
 		return Sketch;
 	}
+
+	// --- Version 14: the AI assistant's conversation (Docs/ADR/0016 §9) ---
+
+	namespace ChatField
+	{
+		const TCHAR* Conversation = TEXT("conversation");
+		const TCHAR* Role = TEXT("role");
+		const TCHAR* Text = TEXT("text");
+		const TCHAR* Panel = TEXT("panel");
+		const TCHAR* Control = TEXT("control");
+		const TCHAR* Source = TEXT("source");
+	}
+
+	/** Role names in the file; stable, independent of the enum's C++ names. */
+	const TCHAR* const ChatRoleNames[] = { TEXT("user"), TEXT("answer"), TEXT("done"), TEXT("refused") };
+
+	/** Longest control name or cited title kept; real ones are a few dozen characters. */
+	constexpr int32 MaxChatReferenceLength = 256;
+
+	TArray<TSharedPtr<FJsonValue>> WriteConversation(TConstArrayView<FStageSceneChatLine> Lines)
+	{
+		TArray<TSharedPtr<FJsonValue>> Values;
+		Values.Reserve(Lines.Num());
+		for (const FStageSceneChatLine& Line : Lines)
+		{
+			const TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+			Object->SetStringField(ChatField::Role, ChatRoleNames[int32(Line.Role)]);
+			Object->SetStringField(ChatField::Text, Line.Text);
+			// Only on knowledge answers: every other line stays two fields.
+			if (Line.Panel.IsValid())
+			{
+				Object->SetStringField(ChatField::Panel, Line.Panel.ToString());
+			}
+			if (!Line.Control.IsNone())
+			{
+				Object->SetStringField(ChatField::Control, Line.Control.ToString());
+			}
+			if (!Line.SourceTitle.IsEmpty())
+			{
+				Object->SetStringField(ChatField::Source, Line.SourceTitle);
+			}
+			Values.Add(MakeShared<FJsonValueObject>(Object));
+		}
+		return Values;
+	}
+
+	/**
+	 * One saved line, or false when it is unusable (not an object, an unknown role, no text). A text longer than MaxChatTextLength
+	 * is cut there; a panel that is not a panel tag, and an overlong control or title, are dropped and the line kept, because SHOW
+	 * ME must only ever open a real panel.
+	 */
+	bool ReadChatLine(const TSharedPtr<FJsonValue>& Value, FStageSceneChatLine& OutLine)
+	{
+		const TSharedPtr<FJsonObject>* ObjectPtr = nullptr;
+		if (!Value.IsValid() || !Value->TryGetObject(ObjectPtr) || !ObjectPtr->IsValid())
+		{
+			return false;
+		}
+		const FJsonObject& Object = **ObjectPtr;
+		FString RoleName;
+		if (!Object.TryGetStringField(ChatField::Role, RoleName))
+		{
+			return false;
+		}
+		int32 Found = INDEX_NONE;
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(ChatRoleNames); ++Index)
+		{
+			if (RoleName.Equals(ChatRoleNames[Index], ESearchCase::CaseSensitive))
+			{
+				Found = Index;
+			}
+		}
+		if (Found == INDEX_NONE || !Object.TryGetStringField(ChatField::Text, OutLine.Text) || OutLine.Text.TrimStartAndEnd().IsEmpty())
+		{
+			return false;
+		}
+		OutLine.Role = EStageSceneChatRole(Found);
+		OutLine.Text.LeftInline(FStageSceneStore::MaxChatTextLength);
+
+		FString Panel;
+		if (Object.TryGetStringField(ChatField::Panel, Panel))
+		{
+			const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(*Panel), /*ErrorIfNotFound*/ false);
+			if (Tag.IsValid() && Tag.MatchesTag(StageCraftTags::Panel) && Tag != StageCraftTags::Panel)
+			{
+				OutLine.Panel = Tag;
+			}
+		}
+		FString Control;
+		if (OutLine.Panel.IsValid() && Object.TryGetStringField(ChatField::Control, Control) && Control.Len() <= MaxChatReferenceLength)
+		{
+			OutLine.Control = FName(*Control);
+		}
+		FString Source;
+		if (Object.TryGetStringField(ChatField::Source, Source) && Source.Len() <= MaxChatReferenceLength)
+		{
+			OutLine.SourceTitle = MoveTemp(Source);
+		}
+		return true;
+	}
+
+	/**
+	 * The conversation of a version 14 file, oldest first. A missing one is empty; an unreadable line is dropped and counted, the
+	 * rest loads. Of more than MaxChatLines, the newest are kept and the rest counted.
+	 */
+	TArray<FStageSceneChatLine> ReadConversation(const FJsonObject& Root, int32& InOutInvalid)
+	{
+		TArray<FStageSceneChatLine> Lines;
+		const TSharedPtr<FJsonValue> Value = Root.TryGetField(ChatField::Conversation);
+		if (!Value.IsValid())
+		{
+			return Lines;
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+		if (!Value->TryGetArray(Values))
+		{
+			++InOutInvalid;
+			return Lines;
+		}
+		const int32 First = FMath::Max(0, Values->Num() - FStageSceneStore::MaxChatLines);
+		InOutInvalid += First;
+		Lines.Reserve(Values->Num() - First);
+		for (int32 Index = First; Index < Values->Num(); ++Index)
+		{
+			FStageSceneChatLine Line;
+			if (ReadChatLine((*Values)[Index], Line))
+			{
+				Lines.Add(MoveTemp(Line));
+			}
+			else
+			{
+				++InOutInvalid;
+			}
+		}
+		return Lines;
+	}
 }
 
 FStageSceneStore::FStageSceneStore(FString InDirectory)
@@ -1590,6 +1727,11 @@ FString FStageSceneStore::Serialize(const FStageSceneDocument& Document)
 	{
 		Root->SetObjectField(SketchField::Sketch, WriteSketch(Document.Sketch));
 	}
+	// Only when there is one, like the sketch: a stage nobody talked about stays free of it.
+	if (!Document.Conversation.IsEmpty())
+	{
+		Root->SetArrayField(ChatField::Conversation, WriteConversation(Document.Conversation));
+	}
 	// Only when set: the user's own stages stay free of it.
 	if (Document.OriginListingId.IsValid())
 	{
@@ -1693,6 +1835,11 @@ EStageSceneResult FStageSceneStore::Parse(const FString& Contents, FStageSceneDo
 	if (Version >= 13)
 	{
 		OutDocument.Sketch = ReadSketch(*Root, OutReport.InvalidSketchEntries);
+	}
+	// Migration 13 -> 14: older stages have no conversation; opening one empties the assistant's.
+	if (Version >= 14)
+	{
+		OutDocument.Conversation = ReadConversation(*Root, OutReport.InvalidChatEntries);
 	}
 	// Migration 3 -> 4: older stages are the user's own. Deny by default: an origin that is there but unreadable is not "own".
 	FString Origin;

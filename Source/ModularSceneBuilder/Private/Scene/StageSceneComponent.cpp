@@ -3,6 +3,7 @@
 #include "Scene/StageSceneComponent.h"
 
 #include "Actors/ModularBaseActor.h"
+#include "AI/StageAICommandSubsystem.h"
 #include "Async/Async.h"
 #include "Components/SelectionComponent.h"
 #include "Data/BaseItemData.h"
@@ -153,6 +154,10 @@ FStageSceneDocument UStageSceneComponent::CaptureStage(const FString& Name) cons
 	if (const UStageSketchSubsystem* Sketch = UWorld::GetSubsystem<UStageSketchSubsystem>(GetWorld()))
 	{
 		Document.Sketch = Sketch->CaptureSceneState();
+	}
+	if (const UStageAICommandSubsystem* Assistant = UWorld::GetSubsystem<UStageAICommandSubsystem>(GetWorld()))
+	{
+		Document.Conversation = Assistant->CaptureSceneConversation();
 	}
 	return Document;
 }
@@ -489,6 +494,12 @@ FStageSceneOperationResult UStageSceneComponent::ApplyDocument(const FStageScene
 	{
 		Sketch->RestoreSceneState(Document.Sketch);
 	}
+	// The conversation is the scene's too (format version 14): a starter stage or an older file opens with none, so "them" and an
+	// open proposal never reach into this stage from the one before.
+	if (UStageAICommandSubsystem* Assistant = UWorld::GetSubsystem<UStageAICommandSubsystem>(GetWorld()))
+	{
+		Assistant->RestoreSceneConversation(Document.Conversation);
+	}
 	// After the items, whose fixtures have registered with the IDs these name: the show resumes where it was saved.
 	if (Show && Document.ActiveCueNumber.IsSet())
 	{
@@ -511,6 +522,10 @@ FStageSceneOperationResult UStageSceneComponent::ApplyDocument(const FStageScene
 	if (Report.InvalidSketchEntries > 0)
 	{
 		UE_LOG(LogStageCraft, Warning, TEXT("Scene \"%s\": %d damaged sketch strokes or items were skipped."), *Document.Name, Report.InvalidSketchEntries);
+	}
+	if (Report.InvalidChatEntries > 0)
+	{
+		UE_LOG(LogStageCraft, Warning, TEXT("Scene \"%s\": %d damaged assistant conversation lines were skipped."), *Document.Name, Report.InvalidChatEntries);
 	}
 	if (Report.InvalidCueEntries > 0)
 	{

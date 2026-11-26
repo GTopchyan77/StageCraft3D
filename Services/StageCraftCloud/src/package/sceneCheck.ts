@@ -7,11 +7,13 @@
 // Not ported (validated by the client's StagePackage::Read when it acquires the package): cue fixture states, cue timing and
 // effects, the programmer, groups, palettes, playbacks and the environment, i.e. the FStageSceneParseReport counters
 // InvalidShowEntries and the per-fixture part of InvalidCueEntries, and the v13 "sketch" (InvalidSketchEntries).
+// Ported in full: the v14 "conversation" (the AI assistant's lines, Docs/ADR/0016 §9) is never written into a package, so a
+// scene carrying one is refused as Corrupt, like StagePackage::Read.
 import { parseGuid, isValidGuid, PackageError } from './stagePackage.ts';
 import { isStrictBase64 } from '../base64.ts';
 
 export const SceneFormatTag = 'StageCraftScene';
-export const SceneFormatVersion = 13;
+export const SceneFormatVersion = 14;
 export const MinReadableSceneVersion = 1;
 export const MaxSceneItemsInFile = 10_000;
 export const MaxSceneCuesInFile = 2_000;
@@ -176,6 +178,10 @@ export function checkScene(json: string): SceneSummary {
   const version = root.version;
   if (!Number.isInteger(version) || version < MinReadableSceneVersion || version > SceneFormatVersion) {
     throw new PackageError('VersionMismatch', `scene version ${version}`);
+  }
+  // The client never publishes a conversation (StagePackage::Write); one here would show strangers' text as the assistant's.
+  if (version >= 14 && root.conversation !== undefined) {
+    corrupt('conversation');
   }
   const items = root.items;
   if (!Array.isArray(items) || items.length > MaxSceneItemsInFile) {

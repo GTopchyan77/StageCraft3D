@@ -761,7 +761,19 @@ EStageMarketplaceResult StagePackage::Write(const FStagePackage& Package, TArray
 	};
 	TArray<FPendingSection, TInlineAllocator<4>> Sections;
 	Sections.Add({ ManifestTag, ToUtf8(SerializeManifest(Manifest)) });
-	Sections.Add({ SceneTag, ToUtf8(FStageSceneStore::Serialize(Package.Scene)) });
+	// The assistant conversation is the creator's own prompts and the answers about them: it is never published (Docs/ADR/0016 section 9).
+	FString SceneJson;
+	if (Package.Scene.Conversation.IsEmpty())
+	{
+		SceneJson = FStageSceneStore::Serialize(Package.Scene);
+	}
+	else
+	{
+		FStageSceneDocument Shared = Package.Scene;
+		Shared.Conversation.Reset();
+		SceneJson = FStageSceneStore::Serialize(Shared);
+	}
+	Sections.Add({ SceneTag, ToUtf8(SceneJson) });
 	if (!Package.ThumbnailPng.IsEmpty())
 	{
 		Sections.Add({ ThumbnailTag, Package.ThumbnailPng });
@@ -892,9 +904,11 @@ EStageMarketplaceResult StagePackage::Read(TConstArrayView<uint8> Bytes, FStageP
 	}
 
 	// The writer never produces a scene the parser has to repair, so any repair means the package was not written by StageCraft
-	// as it claims. The counts must match what a browser was shown.
+	// as it claims. Nor does it write a conversation: lines in a package would show strangers' text as the assistant's (ADR 0016 section 9).
+	// The counts must match what a browser was shown.
 	FStagePackageManifest& Manifest = OutPackage.Manifest;
 	if (Report.InvalidItems > 0 || Report.RepairedIds > 0 || Report.InvalidCueEntries > 0 || Report.InvalidShowEntries > 0 || Report.InvalidSketchEntries > 0
+		|| Report.InvalidChatEntries > 0 || !OutPackage.Scene.Conversation.IsEmpty()
 		|| Manifest.ItemCount != OutPackage.Scene.Items.Num() || Manifest.CueCount != OutPackage.Scene.Cues.Num())
 	{
 		return EStageMarketplaceResult::Corrupt;

@@ -213,6 +213,19 @@ bool FStageMarketplacePackageRoundTripTest::RunTest(const FString& Parameters)
 	Lying.ThumbnailPng = { 'G', 'I', 'F', '8', '9', 'a', 0, 0, 0 };
 	TestEqual(TEXT("Non-PNG thumbnail refused"), Str(StagePackage::Write(Lying, Unused)), Str(EStageMarketplaceResult::InvalidRequest));
 
+	// The creator's assistant conversation is never published (Docs/ADR/0016 §9, STATE.md #120). Read refuses a package that has
+	// one, so a package that reads back at all was written without it.
+	FStagePackage Talked = Package;
+	FStageSceneChatLine& Prompt = Talked.Scene.Conversation.AddDefaulted_GetRef();
+	Prompt.Role = EStageSceneChatRole::User;
+	Prompt.Text = TEXT("my private notes about this client's show");
+	TArray<uint8> TalkedBytes;
+	TestEqual(TEXT("A stage with a conversation publishes"), Str(StagePackage::Write(Talked, TalkedBytes)), Str(EStageMarketplaceResult::Success));
+	FStagePackage TalkedRead;
+	TestEqual(TEXT("... and reads back"), Str(StagePackage::Read(TalkedBytes, TalkedRead)), Str(EStageMarketplaceResult::Success));
+	TestTrue(TEXT("... without the conversation"), TalkedRead.Scene.Conversation.IsEmpty() && TalkedRead.Scene.Items.Num() == Package.Scene.Items.Num());
+	TestEqual(TEXT("... the creator's own copy untouched"), Talked.Scene.Conversation.Num(), 1);
+
 	// Imported models exist only where they were imported.
 	FStagePackage Local = Package;
 	Local.Scene.Items.Add(MakeItem(TEXT("/Temp/StageCraft/Imported/Model_1/DA_Model.DA_Model"), FVector::ZeroVector));

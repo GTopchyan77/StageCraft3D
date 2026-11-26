@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Environment/StageEnvironmentTypes.h"
+#include "GameplayTagContainer.h"
 #include "History/StageItemSnapshot.h"
 #include "Show/ShowControlTypes.h"
 #include "Sketch/StageSketchTypes.h"
@@ -80,6 +81,30 @@ struct MODULARSCENEBUILDER_API FStageSceneOperationResult
 	bool IsSuccess() const { return Result == EStageSceneResult::Success; }
 };
 
+/** Who wrote a saved assistant line and how it read (format version 14): the user, or an answer, a change done or one refused. */
+enum class EStageSceneChatRole : uint8
+{
+	User,
+	Answer,
+	Done,
+	Refused,
+};
+
+/**
+ * One line of the AI assistant's conversation as saved with the scene (format version 14; Docs/ADR/0016-ai-assistant.md §9). Text
+ * to show again, nothing more: it is never run, and a line read from a file is display text, not something the assistant said
+ * in this session. The scene keeps its own copy so the file format does not depend on the assistant's types.
+ */
+struct FStageSceneChatLine
+{
+	EStageSceneChatRole Role = EStageSceneChatRole::Answer;
+	FString Text;
+	/** A knowledge answer's OPEN PANEL / SHOW ME target and cited title (Docs/ADR/0030 §7); empty on other lines. */
+	FGameplayTag Panel;
+	FName Control;
+	FString SourceTitle;
+};
+
 /**
  * A stage as written to and read from a scene file: every placed item with its catalog entry, transform, stable instance
  * id and per-instance settings (the SaveGame properties of FStageItemSnapshot), and the outdoor environment. Plain value type: safe to build on the game
@@ -144,4 +169,11 @@ struct FStageSceneDocument
 	 * Sanitized (StageSketchMath). Older files, and files without one, read as an empty sketch with the default settings.
 	 */
 	FStageSketchSceneState Sketch;
+
+	/**
+	 * The AI assistant's conversation (format version 14; Docs/ADR/0016-ai-assistant.md §9), oldest first, at most
+	 * FStageSceneStore::MaxChatLines. Sanitized. Older files, files without one, and marketplace packages (never published,
+	 * never read from one) have none.
+	 */
+	TArray<FStageSceneChatLine> Conversation;
 };

@@ -78,7 +78,8 @@ enum class EStageAIAssistantState : uint8
  * reply.
  *
  * Ownership and writes:
- *  - The conversation is tool state: lines are added only here, capped at MaxMessages, and dropped with the world (not saved).
+ *  - The conversation is tool state: lines are added only here, capped at MaxMessages. It is saved with the scene and replaced
+ *    when a scene opens (CaptureSceneConversation, RestoreSceneConversation; Docs/ADR/0016 §9).
  *  - Questions are answered read-only from the session, show control and environment subsystems (CaptureScene).
  *  - Actions are never run here: SubmitPrompt takes the host of the player who asked, and the controller runs the command
  *    through the same requests (GameMode rules, undo history) as its buttons. Every command is validated first
@@ -116,6 +117,20 @@ public:
 	//~ End USubsystem Interface
 
 	const TArray<FStageAIMessage>& GetMessages() const { return Messages; }
+
+	/**
+	 * The conversation as saved with the scene (Docs/ADR/0016 §9), oldest first: a pending line as the answer it reads as, a
+	 * proposal card as its text (APPLY belongs to this session only).
+	 */
+	TArray<struct FStageSceneChatLine> CaptureSceneConversation() const;
+
+	/**
+	 * Replaces the conversation with a scene's saved Lines (none for a stage saved without one): the conversation belongs to the
+	 * stage it was held about. Also forgets what pointed into the stage before (the open proposal, a purchase offer, the last
+	 * listing, what "them" and "again" mean), so a later prompt cannot act on another stage's fixture IDs. Lines are display text
+	 * only. A prompt still running ends into the restored conversation.
+	 */
+	void RestoreSceneConversation(TConstArrayView<struct FStageSceneChatLine> Lines);
 
 	EStageAIAssistantState GetState() const { return State; }
 	bool IsBusy() const { return State != EStageAIAssistantState::Idle; }

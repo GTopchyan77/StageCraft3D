@@ -23,6 +23,9 @@ struct FStageSceneParseReport
 
 	/** Sketch strokes, settings and chosen items dropped because they were unreadable (format version 13). Logged; the rest loads. */
 	int32 InvalidSketchEntries = 0;
+
+	/** Assistant conversation lines dropped because they were unreadable, or beyond MaxChatLines (format version 14). Logged; the rest loads. */
+	int32 InvalidChatEntries = 0;
 };
 
 /**
@@ -71,8 +74,14 @@ public:
 	 *    have no such items and load unchanged; an unreadable reference is dropped and the item still loads.
 	 *  - 13: adds "sketch" {settings, items, strokes}, the Sketch to Stage drawing (Docs/ADR/0015 §5), written only when the sketch is
 	 *    not empty. Older files, and files without it, load with an empty sketch and the default settings, replacing the one drawn.
+	 *  - 14: adds "conversation" [{role, text, panel?, control?, source?}], the AI assistant's lines (Docs/ADR/0016 §9), written
+	 *    only when there are any. Older files load with no conversation, replacing the one in the panel.
 	 */
-	static constexpr int32 FormatVersion = 13;
+	static constexpr int32 FormatVersion = 14;
+	/** The assistant keeps as many lines (UStageAICommandSubsystem::MaxMessages); a longer saved conversation keeps its newest. */
+	static constexpr int32 MaxChatLines = 200;
+	/** Longer than any line the assistant writes; a longer saved line is cut there. */
+	static constexpr int32 MaxChatTextLength = 8000;
 	static constexpr int32 MaxGroups = StageFixtureGroupRules::MaxGroups;
 	/** The oldest version Parse still migrates. Older or newer files are refused as VersionMismatch and left untouched. */
 	static constexpr int32 MinReadableVersion = 1;
