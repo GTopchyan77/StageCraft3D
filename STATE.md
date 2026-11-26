@@ -11133,8 +11133,77 @@ All times in ms.
   - present as the control: "front_truss", "hung from {0}, spread along it" and the Armenian back word.
 - **Not verified:** a person typing these in the panel; the online model (its tool already has `mount`, #117).
 
-**Commit:** uncommitted (working tree).
+**Commit:** `92251f0`. STATE #117 carries `684cf06`.
 
 **Known issues / follow-ups**
 - Gevor: on a stage with truss, type «կախիր 2 փար հետևի ֆերմայից» in the AI Assistant, check that they hang on the back run, then Ctrl+Z.
 - From #117: hung fixtures still point straight down (aim them at the stage); with three or more runs, the middle ones are named by number.
+
+## #119 — The AI Assistant focuses hung fixed lights on the stage (2026-11-26)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked for the next self-contained item after #118. The pick was the #117 follow-up (todo Phase 67): "aim the hung fixtures towards the stage centre".
+- **Checked first:**
+  - #118 is committed as `92251f0` (recorded above).
+  - Every hung placement (assistant, Sketch, MVR, Vision) uses the plain hang, roll 180°.
+  - The beam is the fixture's local +Z: `BeamLight` is pitched 90° (`LightingFixtureActor.cpp:243`).
+  - Fixed fixtures are the ones with `bHasPanTilt = false`. Of the catalog's fixture assets, Par, Ellipsoidal, Fresnel, Blinder, Strobe and Pixel Bar override it to false; Beam, Spot, Wash, Hybrid and Profile MH (moving heads) keep it true.
+  - Conversation saving and the Cue timeline were left open: each is a larger item (a scene format bump; a new panel).
+- **Measured before** (Concert starter stage, `Hang118` / `Hang117After` transforms):
+  - every hung fixture had rotation R=180, beam straight down;
+  - front-truss pars at X −600 lit the thrust floor under the truss, not the performers (vocalist at X −300, band to X 200, deck top Z 120);
+  - back-truss pars at X 400 lit the floor behind the drummer, by the LED wall.
+- **Decision:**
+  - **Which fixtures are focused:** fixed front and back lights (no pan / tilt; LED Par, Profile, Fresnel) are focused as a rigger clamps them.
+  - **Focus point:** the deck area's centre in depth (X), the fixture's own Y kept within the deck width (a row covers the width instead of one hot spot), 150 cm above the highest deck top.
+  - **The rest keep the plain hang:**
+    - moving heads, because pan / tilt aims them;
+    - blinders, strobes and bars, which face wherever the designer turns them (blinders the audience);
+    - any fixture when the stage has no deck.
+  - **Reply:** adds "and focused on the stage" (Armenian «և ուղղված բեմին»).
+- **Code:**
+  - `StageAICommandParser::FindFocusPoint(Spot, Area)` and `AimHungFixture(Spot, Target)` are pure. The rotation is `FRotationMatrix::MakeFromZX(beam, world X)`, which is exactly the plain hang when the target is straight below. It never aims upwards.
+  - The runner gets `IsFocusedAtStage` (kind and pan/tilt) and `GatherPerformanceArea` (every `AStageDeckActor` outline at its height, in world space). After the truss spots are picked, it sets each planned fixture's rotation. Placement still goes through `RequestBuildPlan` (rules, one undo step).
+- **Alternatives considered:**
+  - All beams onto one centre point: rejected, one hot spot and a dark width.
+  - Aiming moving heads by rotating the body: rejected, real rigs hang them straight and aim with pan / tilt.
+  - Changing the Sketch generator too: left out (separate change surface, its own tests); noted as a follow-up.
+
+**Files**
+- `Source/ModularSceneBuilder/Public/AI/StageAICommandParser.h` (`FocusHeight`, `FindFocusPoint`, `AimHungFixture`)
+- `Source/ModularSceneBuilder/Private/AI/StageAICommandParser.cpp` (implementations, `Math/RotationMatrix.h`)
+- `Source/ModularSceneBuilder/Private/AI/StageAICommandRunner.cpp` (`IsFocusedAtStage`, `GatherPerformanceArea`, focus in AddFixtures, the focused reply)
+- `Source/ModularSceneBuilder/Private/AI/Tests/StageAITrussTests.cpp` (+10 checks)
+- `Docs/ADR/0016-ai-assistant.md` (status line, §8 Focus), `Docs/CURRENT_SYSTEMS.md` (assistant row), `tasks/todo.md` (Phase 67), `STATE.md` (#118 commit, this entry)
+
+**Verification**
+- **Test `StageCraft.AI.TrussHang`** (+10 checks):
+  - front focus (−250, −700, 270) on a 120 cm deck spanning X −1000..500; back focus at the same depth centre; Y clamped to the width;
+  - no deck, and a fixture hung below the focus, give no focus;
+  - the beam points at the focus, 39.15° from straight down and tilted upstage, and the fixture's Y stays along the run;
+  - a target straight below, or above, gives the plain hang.
+- **Mutations** (applied together, then reverted; `grep MUTATION` is clean):
+  - focus at the fixture's own X fails the three focus checks and the tilt check;
+  - `MakeFromZ` without the X reference fails "Y stays along the run" and "straight below = plain hang".
+- **Suites:** full `RunAutomation.ps1 -Filter StageCraft -NullRHI` 321/321, user data unchanged (181 files).
+- **`-game` `Aim119`** (Concert):
+  - "hang 4 pars on the front truss": the inner pars at P 42.93° (upstage); the outer ones at Y ±700, beyond the deck width, toe in (yaw ±11.6°);
+  - "hang 2 pars on the back truss": P −54.37° (downstage). Both rows meet at X −200, Z 270, so the deck box spans X −1100..700 and its top is 120;
+  - "hang 2 beams on the back truss": R=180, straight (moving heads);
+  - «կախիր 2 ֆրենել առջևի ֆերմայից»: 2 Fresnel 1 kW at P 42.93°, Armenian reply «…և ուղղված բեմին»;
+  - Ctrl+Z removed the fresnels in one step (History: 3 undo, 1 redo).
+  - Screenshot `Window_183043.png`: the pars and fresnels light the stage (and the fresnels' wide field spills onto the floor beside it). Log `%TEMP%/StageCraftRuns/Aim119/game.log`.
+- **Builds:** Editor Development, Game Development and Game Shipping succeeded with no warnings. The Shipping exe (18:34) was built after the last edit.
+- **Shipping scan** (ASCII and UTF-16 at both alignments):
+  - absent: "TrussHang", the test messages, "MUTATION", `StageCraft.Assistant.Ask`;
+  - present as the control: "spread along it and focused on the stage" and "front_truss".
+- **Not verified:** a person judging the look from the audience view; fixtures on curved truss (same code path); the online model (the tool is unchanged).
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **Gevor:** on the Concert stage ask "hang 4 pars on the front truss" and "hang 2 pars on the back truss"; look from the audience, then Ctrl+Z.
+- The Sketch window still hangs every fixture straight down (could share `AimHungFixture`).
+- Moving heads could get a home focus through pan / tilt; blinders could face the audience.
+- With three or more runs, the middle ones are still named by number.
+- The Obsidian vault on S: is still unreachable, so there is no session log.

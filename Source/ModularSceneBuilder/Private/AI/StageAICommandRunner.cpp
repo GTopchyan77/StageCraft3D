@@ -5,6 +5,7 @@
 #include "Actors/LightingFixtureActor.h"
 #include "Actors/ModularBaseActor.h"
 #include "Actors/StageArcTrussActor.h"
+#include "Actors/StageDeckActor.h"
 #include "Actors/StageSpanActor.h"
 #include "AI/StageAICommandParser.h"
 #include "AI/StageAICommandSubsystem.h"
@@ -216,6 +217,45 @@ namespace StageAICommandRunner
 			return false;
 		}
 
+		/**
+		 * Whether a rigger focuses this fixture at the performers when hanging it: fixed front and back lights (pars, profiles,
+		 * fresnels). Moving heads hang straight because pan / tilt aims them; blinders, strobes and bars face wherever the designer
+		 * turns them (blinders usually the audience), so they keep the plain hang too.
+		 */
+		bool IsFocusedAtStage(const ULightingFixtureData& Item)
+		{
+			if (Item.bHasPanTilt)
+			{
+				return false;
+			}
+			switch (Item.FixtureKind)
+			{
+			case EStageFixtureKind::LEDPar:
+			case EStageFixtureKind::Profile:
+			case EStageFixtureKind::Fresnel:
+				return true;
+			default:
+				return false;
+			}
+		}
+
+		/** The performance area: the world box over every stage deck's top surface. Not valid when the stage has no deck. */
+		FBox GatherPerformanceArea(const UStageSessionSubsystem& Session)
+		{
+			FBox Area(ForceInit);
+			for (const AModularBaseActor* Placed : Session.GetPlacedItems())
+			{
+				if (const AStageDeckActor* Deck = Cast<AStageDeckActor>(Placed))
+				{
+					for (const FVector2D& Corner : Deck->GetOutline())
+					{
+						Area += Deck->GetActorTransform().TransformPosition(FVector(Corner, Deck->GetDeckHeight()));
+					}
+				}
+			}
+			return Area;
+		}
+
 		FText FormatCue(float Number)
 		{
 			FNumberFormattingOptions Format;
@@ -286,14 +326,25 @@ namespace StageAICommandRunner
 				{
 					return Refused(Session ? Refusal : Pick(Language, LOCTEXT("NoSession", "There is no stage session in this level."), INVTEXT("Այս մակարդակում բեմի նիստ չկա։")));
 				}
+				// Fixed front and back lights are focused at the performers; without a deck there is no stage to focus on and they hang straight.
+				const FBox Area = IsFocusedAtStage(*Item) ? GatherPerformanceArea(*Session) : FBox(ForceInit);
+				bool bFocused = false;
 				Plan.FixtureItem = Item;
 				for (const FTransform& Transform : Transforms)
 				{
 					FStageSketchFixturePlan& Planned = Plan.Fixtures.AddDefaulted_GetRef();
 					Planned.Transform = Transform;
 					Planned.Mount = EStageSketchFixtureMount::Truss;
+					if (const TOptional<FVector> Focus = StageAICommandParser::FindFocusPoint(Transform.GetLocation(), Area))
+					{
+						Planned.Transform.SetRotation(StageAICommandParser::AimHungFixture(Transform.GetLocation(), *Focus).Quaternion());
+						bFocused = true;
+					}
 				}
-				Placement = FText::Format(Pick(Language, LOCTEXT("PlacedOnTruss", "hung from {0}, spread along it"), INVTEXT("կախված {0}՝ հավասար բաշխված")), RunName);
+				Placement = bFocused
+					? FText::Format(Pick(Language, LOCTEXT("PlacedOnTrussFocused", "hung from {0}, spread along it and focused on the stage"),
+						INVTEXT("կախված {0}՝ հավասար բաշխված և ուղղված բեմին")), RunName)
+					: FText::Format(Pick(Language, LOCTEXT("PlacedOnTruss", "hung from {0}, spread along it"), INVTEXT("կախված {0}՝ հավասար բաշխված")), RunName);
 			}
 			else
 			{

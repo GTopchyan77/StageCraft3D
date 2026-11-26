@@ -1,6 +1,6 @@
 # ADR 0016: AI Assistant (chat panel and natural-language commands)
 
-- **Status:** accepted. See STATE.md #43; §6 amendment (STATE.md #114: bill of materials answers); §7 amendment (STATE.md #115: export completion in the chat); §8 amendment (STATE.md #117: fixtures hung on the truss).
+- **Status:** accepted. See STATE.md #43; §6 amendment (STATE.md #114: bill of materials answers); §7 amendment (STATE.md #115: export completion in the chat); §8 amendment (STATE.md #117: fixtures hung on the truss; #118 Armenian run words; #119 fixed lights focused on the stage).
 - **Related:**
   - ADR 0015 §2.5 (sketch plans placed all or nothing, one undo step): the assistant places fixtures through the same plan and builder.
   - ADR 0011 §2.2 (cue requests), ADR 0012 / 0014 (report exports), ADR 0009 (outdoor environment).
@@ -189,6 +189,7 @@ Remove `Source/ModularSceneBuilder/*/AI/`, the panel definition and its menu ent
   - front and back name one run;
   - not enough room is refused with the number that fits.
 - The fixtures hang upside down (roll 180°) like the Sketch window's. They are placed as one plan through `RequestBuildPlan`: every fixture is judged by the rules, and Ctrl+Z removes them all.
+- **Focus (STATE.md #119):** fixed front and back lights (no pan / tilt; LED par, profile, fresnel) are focused at the performers, as a rigger clamps them: at the deck area's centre in depth, their own Y kept within its width, 150 cm above the highest deck top (`StageAICommandParser::FindFocusPoint`, `AimHungFixture`; the beam is the fixture's local +Z, tilted from the plain hang so its X stays in the vertical plane through world X). Moving heads hang straight (pan / tilt aims them); blinders, strobes and bars keep the plain hang (they face wherever the designer turns them). Without a deck they hang straight. The reply adds "and focused on the stage". Measured before on the Concert stage: every hung fixture pointed straight down, so front-truss pars lit the thrust floor under the truss and back-truss pars the floor behind the drummer; after: front pars tilt 42.9° upstage, back pars 54.4° downstage, both onto X −200, Z 270.
 - The reply names the run ("hung from the front truss, spread along it"). The floor reply is unchanged.
 
 **Alternatives considered:**

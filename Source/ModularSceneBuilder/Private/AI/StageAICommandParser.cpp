@@ -7,6 +7,7 @@
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
+#include "Math/RotationMatrix.h"
 #include "Show/StageEffectTypes.h"
 
 #define LOCTEXT_NAMESPACE "StageAICommandParser"
@@ -3265,6 +3266,33 @@ namespace StageAICommandParser
 			Picked.Add(Free[Spot]);
 		}
 		return Picked;
+	}
+
+	TOptional<FVector> FindFocusPoint(const FVector& Spot, const FBox& Area)
+	{
+		if (!Area.IsValid)
+		{
+			return {};
+		}
+		const FVector Focus(Area.GetCenter().X, FMath::Clamp(Spot.Y, Area.Min.Y, Area.Max.Y), Area.Max.Z + FocusHeight);
+		if (Spot.Z <= Focus.Z)
+		{
+			return {};
+		}
+		return Focus;
+	}
+
+	FRotator AimHungFixture(const FVector& Spot, const FVector& Target)
+	{
+		const FRotator Hung(0.0, 0.0, 180.0);
+		const FVector Beam = (Target - Spot).GetSafeNormal();
+		// Only aims downwards: level or upward beams would make world X a poor reference, and a hung fixture never points up.
+		if (Beam.Z >= -UE_KINDA_SMALL_NUMBER)
+		{
+			return Hung;
+		}
+		// Z along the beam, X as close to world X as the beam allows: straight down gives exactly the plain hung axes.
+		return FRotationMatrix::MakeFromZX(Beam, FVector::ForwardVector).Rotator();
 	}
 	EStageAIConfirmation ParseConfirmation(const FString& Text)
 	{
