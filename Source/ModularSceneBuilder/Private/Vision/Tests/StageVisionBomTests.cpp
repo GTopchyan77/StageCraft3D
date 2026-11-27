@@ -13,6 +13,8 @@
 #include "Components/SelectionComponent.h"
 #include "Components/SpawnSystemComponent.h"
 #include "Data/BaseItemData.h"
+#include "Data/LightingFixtureData.h"
+#include "Data/StageDeckData.h"
 #include "Data/StageItemTypes.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Engine.h"
@@ -26,6 +28,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Sketch/StageSketchBuilder.h"
+#include "Sketch/StageSketchGenerator.h"
 #include "Subsystems/StageSessionSubsystem.h"
 #include "UObject/Package.h"
 #include "Vision/StageVisionBom.h"
@@ -534,6 +537,124 @@ bool FStageVisionBomFlowTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Nothing to save"), Vision->SaveCsv(CsvPath, Error));
 
 	Vision->OnChanged.Remove(Handle);
+	Vision->SetBackendForTesting(nullptr);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStageVisionBomHungFocusTest, "StageCraft.Vision.HungFocus", StageVisionBomTests::Flags)
+
+bool FStageVisionBomHungFocusTest::RunTest(const FString& Parameters)
+{
+	using namespace StageVisionBomTests;
+
+	// Build from Photo hangs lights the way the assistant and the Sketch window do (StageRigFocus, STATE.md #125). The default
+	// layout: a 12 x 8 m deck (X -400..400) 120 cm high, truss at 6 m, the front run at X -350 and the back one at X 350.
+	const auto MakeFixture = [](EStageFixtureKind Kind, bool bPanTilt)
+	{
+		ULightingFixtureData* Fixture = NewObject<ULightingFixtureData>(GetTransientPackage());
+		Fixture->DisplayName = FText::FromString(TEXT("Test Fixture"));
+		Fixture->ActorClass = AModularBaseActor::StaticClass();
+		Fixture->FixtureKind = Kind;
+		Fixture->bHasPanTilt = bPanTilt;
+		return Fixture;
+	};
+	FStageVisionBomLine Truss = Line(EStageVisionBomKind::TrussStraight, 2, EStageVisionBomSide::FullWidth, EStageVisionBomDepth::Downstage, EStageVisionBomLevel::Flown);
+	Truss.LengthM = 8.0;
+	FStageVisionBomLine Pars = Line(EStageVisionBomKind::ParWash, 2, EStageVisionBomSide::Centre, EStageVisionBomDepth::Downstage, EStageVisionBomLevel::Flown);
+	Pars.Match = MakeFixture(EStageFixtureKind::LEDPar, false);
+	FStageVisionBomLine Blinders = Line(EStageVisionBomKind::Blinder, 2, EStageVisionBomSide::Centre, EStageVisionBomDepth::Upstage, EStageVisionBomLevel::Flown);
+	Blinders.Match = MakeFixture(EStageFixtureKind::Blinder, false);
+	FStageVisionBomLine Spots = Line(EStageVisionBomKind::MovingHeadSpot, 2, EStageVisionBomSide::Centre, EStageVisionBomDepth::Upstage, EStageVisionBomLevel::Flown);
+	Spots.Match = MakeFixture(EStageFixtureKind::MovingHeadSpot, true);
+	const FStageVisionBomLayout Layout;
+	const auto Beam = [](const FStageVisionBomPlacement& Placement) { return Placement.Transform.GetRotation().RotateVector(FVector::UpVector); };
+
+	const FStageVisionBomBuildInput Input = StageVisionBom::MakeBuildInput({ Line(EStageVisionBomKind::Deck, 1), Truss, Pars, Blinders, Spots }, Layout);
+	if (!TestEqual(TEXT("2 pars, 2 blinders, 2 spots"), Input.Items.Num(), 6))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Par hangs on the front run"), Input.Items[0].Transform.GetLocation().Equals(FVector(-350.0, -200.0, 600.0)));
+	TestTrue(TEXT("... focused on the photo's deck: its depth centre, a face above its top"), Beam(Input.Items[0]).Equals(FVector(350.0, 0.0, -330.0).GetSafeNormal(), 1.e-4));
+	TestTrue(TEXT("Blinder hangs on the back run"), Input.Items[2].Transform.GetLocation().Equals(FVector(350.0, -200.0, 600.0)));
+	TestTrue(TEXT("... facing the audience, 10 m beyond the deck's front edge"), Beam(Input.Items[2]).Equals(FVector(-1750.0, 0.0, -430.0).GetSafeNormal(), 1.e-4));
+	TestTrue(TEXT("Moving heads hang straight"), Beam(Input.Items[4]).Equals(FVector(0.0, 0.0, -1.0), 1.e-6) && Beam(Input.Items[5]).Equals(FVector(0.0, 0.0, -1.0), 1.e-6));
+
+	// A photo of truss and lights only, built over a stage that has its decks already.
+	const FBox Built(FVector(-400.0, -600.0, 120.0), FVector(400.0, 600.0, 120.0));
+	const FStageVisionBomBuildInput OverStage = StageVisionBom::MakeBuildInput({ Truss, Pars }, Layout, Built);
+	TestTrue(TEXT("No deck in the photo: focused on the decks on the stage"), OverStage.Items.Num() == 2
+		&& Beam(OverStage.Items[0]).Equals(FVector(350.0, 0.0, -330.0).GetSafeNormal(), 1.e-4));
+	const FStageVisionBomBuildInput NoStage = StageVisionBom::MakeBuildInput({ Truss, Pars }, Layout);
+	TestTrue(TEXT("No deck anywhere: straight"), NoStage.Items.Num() == 2 && Beam(NoStage.Items[0]).Equals(FVector(0.0, 0.0, -1.0), 1.e-6));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStageVisionBomHungFocusOnStageTest, "StageCraft.Vision.HungFocusOnStage", StageVisionBomTests::Flags)
+
+bool FStageVisionBomHungFocusOnStageTest::RunTest(const FString& Parameters)
+{
+	using namespace StageVisionBomTests;
+
+	// Through the subsystem: a photo of truss and pars (no deck) is built over the decks the session already has.
+	FScopedStage Stage;
+	UStageVisionBomSubsystem* Vision = UWorld::GetSubsystem<UStageVisionBomSubsystem>(Stage.World);
+	if (!TestNotNull(TEXT("Vision subsystem"), Vision) || !TestNotNull(TEXT("Spawner"), Stage.Spawner))
+	{
+		return false;
+	}
+	UStageTestVisionBomBackend* Reader = NewObject<UStageTestVisionBomBackend>(Vision);
+	Vision->SetBackendForTesting(Reader);
+	Reader->Body = MakeToolAnswer(FString::Printf(TEXT("{\"items\":[%s,%s],\"stage\":{\"width_m\":12,\"depth_m\":8}}"),
+		*MakeLine(TEXT("truss_straight"), 2, TEXT(",\"level\":\"flown\",\"length_m\":8")),
+		*MakeLine(TEXT("par_wash"), 2, TEXT(",\"level\":\"flown\",\"depth\":\"downstage\""))));
+	FText Error;
+	const TArray<uint8> Jpeg = { 0xFF, 0xD8, 0xFF, 0xD9 };
+	if (!TestTrue(TEXT("Bill read"), Vision->InspectJpegForTesting(Jpeg, TEXT("rig.jpg"), Error) && Vision->GetState() == EStageVisionBomState::Ready))
+	{
+		Vision->SetBackendForTesting(nullptr);
+		return false;
+	}
+	ULightingFixtureData* Par = NewObject<ULightingFixtureData>(GetTransientPackage());
+	Par->DisplayName = FText::FromString(TEXT("Test Par"));
+	Par->CategoryTag = StageCraftTags::Category_Lighting_Par;
+	Par->ActorClass = AModularBaseActor::StaticClass();
+	Par->FixtureKind = EStageFixtureKind::LEDPar;
+	Par->bHasPanTilt = false;
+	Vision->MatchCatalogForTesting({ Par });
+
+	const auto FirstPar = [this, Vision]() -> TOptional<FTransform>
+	{
+		FStageSketchBuildPlan Plan;
+		FText Reason;
+		if (!Vision->MakeBuildPlan(Plan, Reason) || Plan.Items.IsEmpty())
+		{
+			AddError(FString::Printf(TEXT("No plan: %s"), *Reason.ToString()));
+			return {};
+		}
+		return Plan.Items[0].Transform;
+	};
+	const TOptional<FTransform> Bare = FirstPar();
+	TestTrue(TEXT("An empty stage: the par hangs straight"), Bare.IsSet() && Bare->GetRotation().RotateVector(FVector::UpVector).Equals(FVector(0.0, 0.0, -1.0), 1.e-6));
+
+	// A 12 x 8 m deck 120 cm high, placed for real.
+	UStageDeckData* DeckItem = NewObject<UStageDeckData>(GetTransientPackage());
+	DeckItem->DisplayName = FText::FromString(TEXT("Test Deck"));
+	FStageSketchBuildRules Rules;
+	Rules.DeckItem = DeckItem;
+	FStageSketchStroke Deck;
+	Deck.Kind = EStageSketchStrokeKind::Shape;
+	Deck.bClosed = true;
+	Deck.DeckHeight = 120.f;
+	Deck.Points = { FVector2D(-400, -600), FVector2D(400, -600), FVector2D(400, 600), FVector2D(-400, 600) };
+	const FStageSketchBuildOutcome Placed = StageSketchBuilder::Execute(StageSketchGenerator::BuildPlan({ Deck }, Rules), *Stage.Spawner,
+		[](const UBaseItemData&, int32) { return FStageEconomyResultInfo::Ok(); });
+	TestTrue(TEXT("Deck placed"), Placed.IsSuccess() && Placed.DeckCount == 1);
+
+	const TOptional<FTransform> OverDeck = FirstPar();
+	TestTrue(TEXT("The par hangs on the front run"), OverDeck.IsSet() && OverDeck->GetLocation().Equals(FVector(-350.0, -200.0, 600.0)));
+	TestTrue(TEXT("... focused on the deck the stage already has"),
+		OverDeck.IsSet() && OverDeck->GetRotation().RotateVector(FVector::UpVector).Equals(FVector(350.0, 0.0, -330.0).GetSafeNormal(), 1.e-4));
 	Vision->SetBackendForTesting(nullptr);
 	return true;
 }

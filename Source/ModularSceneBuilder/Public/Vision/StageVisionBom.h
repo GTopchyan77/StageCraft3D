@@ -236,7 +236,9 @@ namespace StageVisionBom
 	/**
 	 * Lays the bill out on Layout's stage: one deck stroke (when the bill has a deck), straight truss runs across the stage
 	 * (downstage, upstage, then between), and every other matched line as items spread over its region. Flown lighting hangs on the
-	 * nearest run, upside down. Deterministic.
+	 * nearest run, upside down, turned by StageRigFocus::HungRotation over the photo's deck joined with StageArea (the decks already
+	 * on the stage): fixed front and back lights focused on the performers, blinders facing the audience. Deterministic.
 	 */
-	MODULARSCENEBUILDER_API FStageVisionBomBuildInput MakeBuildInput(TConstArrayView<FStageVisionBomLine> Lines, const FStageVisionBomLayout& Layout);
+	MODULARSCENEBUILDER_API FStageVisionBomBuildInput MakeBuildInput(TConstArrayView<FStageVisionBomLine> Lines, const FStageVisionBomLayout& Layout,
+		const FBox& StageArea = FBox(ForceInit));
 }

@@ -856,13 +856,16 @@ bool FStageMvrDiffTest::RunTest(const FString& Parameters)
 	// Locked, and the file also renamed it: the name follows, the placement and aim fingerprints stay at the last import's, so the
 	// first import after unlocking still moves it.
 	FindExisting(Locked, IdA)->Origin.Name = 1;
-	const StageMvrImport::FFixturePlacement* LockedA = FindPlaced(StageMvrImport::Build(V2.Scene, Inputs(Locked)), IdA);
+	// Each plan is kept in a local: FindPlaced points into it (a temporary plan would leave the pointer dangling, STATE.md #125).
+	const StageMvrImport::FPlan RenamedPlan = StageMvrImport::Build(V2.Scene, Inputs(Locked));
+	const StageMvrImport::FFixturePlacement* LockedA = FindPlaced(RenamedPlan, IdA);
 	TestTrue(TEXT("Locked A renamed in place, origin keeps its old placement"), LockedA && LockedA->Changes == EChange::Name && LockedA->Transform.Equals(OldA.Transform)
 		&& !LockedA->PanTilt.IsSet() && LockedA->Origin.Placement == OldA.Origin.Placement && LockedA->Origin.Aim == OldA.Origin.Aim);
 	FStageMvrStage Unlocked = Locked;
 	FindExisting(Unlocked, IdA)->bLocked = false;
 	FindExisting(Unlocked, IdA)->Origin = LockedA ? LockedA->Origin : FStageMvrItemOrigin();
-	const StageMvrImport::FFixturePlacement* UnlockedA = FindPlaced(StageMvrImport::Build(V2.Scene, Inputs(Unlocked)), IdA);
+	const StageMvrImport::FPlan UnlockedPlan = StageMvrImport::Build(V2.Scene, Inputs(Unlocked));
+	const StageMvrImport::FFixturePlacement* UnlockedA = FindPlaced(UnlockedPlan, IdA);
 	TestTrue(TEXT("...and once unlocked, the same file moves and aims it"), UnlockedA && UnlockedA->Changes == (EChange::Placement | EChange::Aim)
 		&& UnlockedA->Transform.GetLocation().Equals(FVector(50, 0, 600)));
 

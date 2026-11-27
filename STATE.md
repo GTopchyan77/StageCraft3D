@@ -11583,11 +11583,82 @@ All times in ms.
   - present as the control: "spread along it and facing the audience" and "spread along it and focused on the stage".
 - **Not verified:** how it looks from the audience view (the light's visual direction was not screenshot-checked for blinders; they share the fixtures' local +Z beam convention), and a person drawing it in the Sketch window.
 
-**Commit:** uncommitted (working tree).
+**Commit:** `d26e3cf`.
 
 **Known issues / follow-ups**
 - **Gevor:** on the Concert stage ask "hang 2 blinders on the front truss". They should tilt towards the audience, not the floor. Also try blinders in the Sketch window.
 - The audience is assumed downstage (−X) and standing on the floor at Z 0, as everywhere else in the project. An audience area actor is not read.
 - Correction to #119: it gave the Concert deck area as X −1100..700, inferred from the pars. The blinder angles here show its front edge is X −800 (the thrust), so the area is −800..400. The centre, −200, which #119 did measure, is unchanged.
 - Moving-head home focus (pan / tilt) and Build from Photo (Vision) hung fixtures are still open; also the #120 divider and CLEAR prompt and the Cue timeline.
+- The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #125 — Build from Photo hangs lights like the Sketch window and the assistant (2026-11-27)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked for the next self-contained item after #124. The pick is "aligning Build from Photo (Vision) hung fixtures with `StageRigFocus`", open since #121. It was the last hanging path that still pointed every flown light straight down.
+- **Left open:**
+  - the #120 divider and CLEAR prompt (cosmetic);
+  - the Cue timeline (a new panel);
+  - moving-head home focus (needs a design).
+- **Checked first:**
+  - #124 is committed as `d26e3cf` (recorded above).
+  - `StageVisionBom::MakeBuildInput` (pure) gives every flown lighting kind `FRotator(0, 0, 180)` under the nearest truss run. Its fixtures are items with their own transforms, not generator fixtures, so the Sketch rule never reached them.
+  - The matched catalog item (`Line.Match`) is the real fixture data, so `StageRigFocus::HungRotation` can decide per kind.
+  - `UStageVisionBomSubsystem::MakeBuildPlan` is the only non-test caller.
+  - There is no console command for Build from Photo, and it needs the online vision model, so the end-to-end check is the subsystem world test with the test backend.
+- **Measured before:** the new `StageCraft.Vision.HungFocus` was compiled against the old hanging code (only the new parameter added, unused). It failed only its three aim checks, all plain hang (roll 180):
+  - a flown LED par on the photo's front run;
+  - a flown blinder on the back run;
+  - a par over an already built deck.
+  - Placement, the straight moving heads, and "no deck anywhere: straight" already passed.
+- **Change:**
+  - `MakeBuildInput(Lines, Layout, StageArea = none)`: the focus area starts from `StageArea` (the decks already on the stage) and adds the photo's deck box (the whole stage at the deck height). Each flown light is turned per spot with `StageRigFocus::HungRotation`:
+    - pars, profiles and fresnels focus on the performers;
+    - blinders face the audience (#124);
+    - moving heads, strobes and anything not a fixture hang straight.
+  - `MakeBuildPlan` passes `UStageSessionSubsystem::GetPerformanceArea()`. The function stays pure.
+  - **Pre-existing bug fixed:** the first full suite run crashed (access violation) in `StageCraft.Mvr` `FStageMvrDiffTest`.
+    - Cause: `StageMvrImportTests.cpp` (since #99) took `FindPlaced(StageMvrImport::Build(...), Id)`, a pointer into a temporary plan, and read it on the next lines after the plan was freed.
+    - It passed alone (15/15) and crashed only when the heap was reused. MVR tests run before the Vision ones, so this change did not trigger it.
+    - Both plans are now kept in locals, as in the rest of that test.
+
+**Files**
+- `Source/ModularSceneBuilder/Public/Vision/StageVisionBom.h`, `Private/Vision/StageVisionBom.cpp` (`StageArea`, per-spot `HungRotation`)
+- `Source/ModularSceneBuilder/Private/Vision/StageVisionBomSubsystem.cpp` (passes the session's area)
+- Tests:
+  - `Private/Vision/Tests/StageVisionBomTests.cpp`: new `StageCraft.Vision.HungFocus` and `StageCraft.Vision.HungFocusOnStage`; includes `Data/LightingFixtureData.h`, `Data/StageDeckData.h`, `Sketch/StageSketchGenerator.h`;
+  - `Private/Mvr/Tests/StageMvrImportTests.cpp`: dangling plan pointers.
+- `Docs/ADR/0015-sketch-to-stage.md` (status, §6 "Build from Photo"), `Docs/CURRENT_SYSTEMS.md` (Vision Inspector row), `tasks/todo.md` (Phase 67), `STATE.md` (#124 commit, this entry)
+- No Blueprint, asset, map or ini file.
+
+**Verification**
+- **`StageCraft.Vision.HungFocus`** (pure; default layout: 12 × 8 m deck X −400..400 at 120, truss 6 m, runs at X ±350):
+  - the par at (−350, −200, 600) beams along (350, 0, −330), onto the deck's centre 150 cm above its top;
+  - the blinder at (350, −200, 600) beams along (−1750, 0, −430), towards the audience 10 m beyond the deck's front edge;
+  - moving heads hang straight;
+  - a bill with no deck over a built deck is focused; with no deck anywhere it hangs straight.
+- **`StageCraft.Vision.HungFocusOnStage`** (world, through the subsystem with the test reader):
+  - a read bill of 2 truss runs and 2 flown par washes is matched to a test LED par;
+  - on an empty stage the first par hangs straight;
+  - after a 12 × 8 m deck is placed through the spawn system, the same plan hangs it at (−350, −200, 600) focused along (350, 0, −330).
+- **Mutations** (each applied, run, then reverted; `grep MUTATION` is clean):
+  - the subsystem passing no area fails only the world test;
+  - the pure function ignoring `StageArea` fails "No deck in the photo" and the world test.
+  - The old code itself (no rotation rule) failed the three aim checks, as measured.
+- **Suites:**
+  - `StageCraft.Vision` 8/8, `StageCraft.Mvr` 15/15.
+  - Full `RunAutomation.ps1 -Filter StageCraft -NullRHI`: the first run crashed in the MVR test above (167 passed before it). After the fix 329/329, user data unchanged (181 files).
+- **Builds:** Editor Development, Game Development and Game Shipping succeeded with no warnings. The Shipping exe (12:13) was built after the last source edit.
+- **Shipping scan** (ASCII and UTF-16 at both alignments):
+  - absent: "HungFocusOnStage", the test messages ("focused on the deck the stage already has", "No deck in the photo", "Locked A renamed in place"), "MUTATION", `StageCraft.Assistant.Ask`;
+  - present as the control: "Several deck surfaces were read", "truss runs were read; the first", "spread along it and facing the audience".
+- **Not verified:** a real photo read by the online model and built in `-game` (needs an API key and a network call); the Vision Inspector's BUILD button by hand.
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **Gevor:** with the online model, read a photo of a rig with front-truss pars and blinders and BUILD IN SCENE. The pars should point at the stage and the blinders at the audience.
+- Every way of hanging a light now shares `StageRigFocus`. Moving-head home focus (pan / tilt) is the remaining rig follow-up.
+- The #120 restored-conversation divider and CLEAR prompt; the Cue timeline.
+- Other test code may hold pointers into temporaries in the same way. Only this file was checked.
 - The Obsidian vault on S: is still unreachable, so there is no session log.

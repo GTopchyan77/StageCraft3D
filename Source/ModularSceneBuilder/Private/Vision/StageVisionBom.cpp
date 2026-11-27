@@ -6,6 +6,7 @@
 #include "Data/StageItemTypes.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Placement/StageRigFocus.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -732,16 +733,20 @@ namespace StageVisionBom
 		return Layout;
 	}
 
-	FStageVisionBomBuildInput MakeBuildInput(TConstArrayView<FStageVisionBomLine> Lines, const FStageVisionBomLayout& Layout)
+	FStageVisionBomBuildInput MakeBuildInput(TConstArrayView<FStageVisionBomLine> Lines, const FStageVisionBomLayout& Layout, const FBox& StageArea)
 	{
 		FStageVisionBomBuildInput Input;
 		const double HalfWidth = Layout.StageWidthCm * 0.5;
 		const double HalfDepth = Layout.StageDepthCm * 0.5;
 		const bool bHasDeck = Lines.ContainsByPredicate([](const FStageVisionBomLine& Line) { return Line.Kind == EStageVisionBomKind::Deck; });
 
+		// Hung fixed lights aim at the photo's deck and the decks already on the stage, as everywhere else (StageRigFocus).
+		FBox Area = StageArea;
+
 		// The deck: the whole stage area, one surface.
 		if (bHasDeck)
 		{
+			Area += FBox(FVector(-HalfDepth, -HalfWidth, Layout.DeckHeightCm), FVector(HalfDepth, HalfWidth, Layout.DeckHeightCm));
 			FStageSketchStroke& Deck = Input.Strokes.AddDefaulted_GetRef();
 			Deck.Kind = EStageSketchStrokeKind::Shape;
 			Deck.bClosed = true;
@@ -848,13 +853,14 @@ namespace StageVisionBom
 			const bool bOnStage = Line.Depth != EStageVisionBomDepth::FrontOfHouse && Line.Kind != EStageVisionBomKind::LedWall;
 			double Z = 0.0;
 			FRotator Rotation(0.0, GetYaw(Line.Kind), 0.0);
+			bool bHung = false;
 			if (Line.Level == EStageVisionBomLevel::Flown && Line.Kind != EStageVisionBomKind::LedWall)
 			{
 				Z = Layout.TrussHeightCm;
 				if (IsLightingKind(Line.Kind))
 				{
-					// Hung under the nearest run, upside down, within its length (as the sketch generator hangs fixtures).
-					Rotation = FRotator(0.0, 0.0, 180.0);
+					// Hung under the nearest run, within its length, and turned per spot below (as the sketch generator hangs fixtures).
+					bHung = true;
 					const FTrussRun* Nearest = nullptr;
 					for (const FTrussRun& Run : Runs)
 					{
@@ -889,7 +895,8 @@ namespace StageVisionBom
 				const int32 InRow = FMath::Min(Line.Quantity - Row * PerRow, PerRow);
 				const int32 Column = Index % PerRow;
 				const double Y = InRow == 1 ? (MinY + MaxY) * 0.5 : MinY + (MaxY - MinY) * double(Column) / double(InRow - 1);
-				Input.Items.Add({ Item, FTransform(Rotation, FVector(X + Row * RowStep, Y, Z)) });
+				const FVector Location(X + Row * RowStep, Y, Z);
+				Input.Items.Add({ Item, FTransform(bHung ? StageRigFocus::HungRotation(Item, Location, Area) : Rotation, Location) });
 			}
 		}
 		if (Skipped > 0)

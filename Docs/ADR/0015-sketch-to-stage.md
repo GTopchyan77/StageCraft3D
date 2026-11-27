@@ -1,6 +1,6 @@
 # ADR 0015: Sketch to Stage (2D drawing window and 3D generation)
 
-- **Status:** accepted. See STATE.md #42; amended in §5 (STATE.md #113: saved with the scene) and §6 (STATE.md #121: hung fixed lights focused on the stage; #123: decks already on the stage).
+- **Status:** accepted. See STATE.md #42; amended in §5 (STATE.md #113: saved with the scene) and §6 (STATE.md #121: hung fixed lights focused on the stage; #123: decks already on the stage; #125: Build from Photo).
 - **Related:**
   - ADR 0005 §2 and ADR 0007 §4 (spans and drawn paths: the truss lines become `AStageSpanActor` paths).
   - ADR 0003 and ADR 0004 §3.3 (undo history, `FStageBatchCommand`), ADR 0010 (rules decide undo).
@@ -163,7 +163,7 @@ Rollback: stop writing `"sketch"` (and the session binding); v13 files still loa
   - moving heads, strobes and bars (blinders face the audience since STATE.md #124, ADR 0016 §8);
   - fixtures in a sketch without a deck;
   - fixtures standing on a deck or the floor.
-- **Where it applies:** a photo imported into the sketch becomes strokes and gets the same rule. Build from Photo (Vision, `StageVisionBom`) places its own hung fixtures and still hangs them straight; this is a follow-up.
+- **Where it applies:** a photo imported into the sketch becomes strokes and gets the same rule. Build from Photo (Vision, `StageVisionBom`) places its own hung fixtures; since STATE.md #125 it turns them with the same rule.
 
 **Not done (closed in STATE.md #123):** decks already on the stage were not considered, only the ones drawn in the sketch, because the generator saw only the sketch. A sketch of truss alone over an existing stage hung straight.
 
@@ -172,7 +172,12 @@ Rollback: stop writing `"sketch"` (and the session binding); v13 files still loa
 - **Decision:** `UStageSessionSubsystem::GetPerformanceArea()` (read-only; the box over every placed deck's top, corners in world space) is the one source for "where the stage is". The assistant's runner uses it instead of its own copy. `FStageSketchBuildRules::StageArea` carries it into the still pure generator, which joins it with the drawn decks, so a drawn extension beside a built deck moves the focus to their joint centre. `UStageSketchSubsystem::MakePlan` fills it, so the window's "Will build" preview and GENERATE agree.
 - **Alternative rejected:** giving the generator the session or actors. It stays pure and deterministic, so the area is passed in as a value.
 - **Verified:** `Sketch.HungFocus` (+5 checks) and the new world test `Sketch.StageArea` (an empty stage has none; a placed deck's top at its height; a moved deck moves it; truss alone is none). Two mutations caught. `-game` `Sketch123After`: the sketched pars and the assistant's "front truss" pars all beam along (0.941, 0, −0.337), 70.3° from straight down, onto X −200, Z 270.
-- **Still open:** Build from Photo places its own hung fixtures straight (Vision).
+- **Closed in STATE.md #125:** Build from Photo placed its own hung fixtures straight (Vision).
+
+**Build from Photo (STATE.md #125, 2026-11-27):**
+- **Measured before:** the new `StageCraft.Vision.HungFocus` against the old `StageVisionBom::MakeBuildInput` failed only its three aim checks: a flown LED par on the photo's front run, a flown blinder on its back run, and a par over an already built deck all hung with the plain roll 180. Placement and the straight moving heads already passed.
+- **Decision:** `MakeBuildInput` takes `StageArea` (the decks already on the stage, default none), joins it with the photo's own deck box (the whole stage at the deck height) and turns each flown light with `StageRigFocus::HungRotation` per spot, so pars, profiles and fresnels focus on the performers, blinders face the audience (STATE.md #124) and the rest hang straight, as in the Sketch window and the assistant. `UStageVisionBomSubsystem::MakeBuildPlan` passes `UStageSessionSubsystem::GetPerformanceArea()`. It stays pure: the area is a value.
+- **Verified:** `Vision.HungFocus` (pure: par beam (350, 0, −330) onto the photo deck's centre, blinder (−1750, 0, −430) towards the audience, moving heads straight, a photo without a deck over a built stage focused, nothing anywhere straight) and the world test `Vision.HungFocusOnStage` (through the subsystem: a truss-and-pars bill hangs straight on an empty stage, then focused once a real deck is placed). Two mutations caught (the subsystem passing no area; the pure function ignoring `StageArea`). No `-game` run: Build from Photo needs the online vision model.
 
 **Verified:**
 - **Test `StageCraft.Sketch.HungFocus`:**

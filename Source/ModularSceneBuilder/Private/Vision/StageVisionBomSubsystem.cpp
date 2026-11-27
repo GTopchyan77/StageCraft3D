@@ -20,6 +20,7 @@
 #include "Sketch/StageSketchImageImport.h"
 #include "Sketch/StageSketchSubsystem.h"
 #include "Subsystems/StageItemSubsystem.h"
+#include "Subsystems/StageSessionSubsystem.h"
 #include "Tasks/Task.h"
 #include "Vision/StageVisionBomBackend.h"
 
@@ -338,7 +339,9 @@ bool UStageVisionBomSubsystem::MakeBuildPlan(FStageSketchBuildPlan& OutPlan, FTe
 		return false;
 	}
 	const FStageVisionBomLayout Layout = GetLayout();
-	const FStageVisionBomBuildInput Input = StageVisionBom::MakeBuildInput(Lines, Layout);
+	// Lights hung from the photo aim at the decks already on the stage too, as the Sketch window's do (StageRigFocus).
+	const UStageSessionSubsystem* Session = UWorld::GetSubsystem<UStageSessionSubsystem>(GetWorld());
+	const FStageVisionBomBuildInput Input = StageVisionBom::MakeBuildInput(Lines, Layout, Session ? Session->GetPerformanceArea() : FBox(ForceInit));
 
 	FStageSketchBuildRules Rules;
 	Rules.GridStep = 50.0;

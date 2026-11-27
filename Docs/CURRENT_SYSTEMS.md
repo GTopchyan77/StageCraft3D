@@ -125,7 +125,7 @@ Paths are relative to `Source/ModularSceneBuilder/` (`Public/` and `Private/` sh
 | StageCraft Cloud service | `Services/StageCraftCloud` (Node 22 + TypeScript, Postgres or SQLite): listings with server re-validation and moderation, Stripe Checkout orders settled by signed webhooks, double-entry ledger (85 / 15), payouts, device + OIDC sign-in, support tickets, admin endpoints; 71 tests; Docker + Kubernetes manifests; not deployed |
 | Client connection | `UStageCloudSubsystem` (`[StageCloudSubsystem] BaseUrl`, empty = offline), session in the credential vault bound to the server |
 | Backends | `UStageCloudMarketplaceBackend`, `UStageCloudCommerceBackend` (configured; behave as the local ones while offline) |
-| Vision Inspector | `UStageVisionBomSubsystem` (world) + `UStageVisionInspectorPanel`: photo to BOM with Claude, catalog match, CSV, Build in Scene |
+| Vision Inspector | `UStageVisionBomSubsystem` (world) + `UStageVisionInspectorPanel`: photo to BOM with Claude, catalog match, CSV, Build in Scene (flown lights turned by StageRigFocus over the photo deck and the decks on the stage, #125) |
 | Support | `UStageSupportSubsystem` + `UStageSupportPanel`: redacted report to the cloud or `Saved/StageCraft/Support` |
 | End to end | `Scripts/Tests/RunCloudEndToEnd.ps1` |
 
