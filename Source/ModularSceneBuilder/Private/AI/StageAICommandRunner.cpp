@@ -25,6 +25,7 @@
 #include "History/StageEditHistorySubsystem.h"
 #include "Placement/StageDeckMath.h"
 #include "Placement/StageProceduralShapes.h"
+#include "Placement/StageRigFocus.h"
 #include "Placement/StageSpanMath.h"
 #include "Show/StageGelLibrary.h"
 #include "Sketch/StageSketchGenerator.h"
@@ -217,28 +218,6 @@ namespace StageAICommandRunner
 			return false;
 		}
 
-		/**
-		 * Whether a rigger focuses this fixture at the performers when hanging it: fixed front and back lights (pars, profiles,
-		 * fresnels). Moving heads hang straight because pan / tilt aims them; blinders, strobes and bars face wherever the designer
-		 * turns them (blinders usually the audience), so they keep the plain hang too.
-		 */
-		bool IsFocusedAtStage(const ULightingFixtureData& Item)
-		{
-			if (Item.bHasPanTilt)
-			{
-				return false;
-			}
-			switch (Item.FixtureKind)
-			{
-			case EStageFixtureKind::LEDPar:
-			case EStageFixtureKind::Profile:
-			case EStageFixtureKind::Fresnel:
-				return true;
-			default:
-				return false;
-			}
-		}
-
 		/** The performance area: the world box over every stage deck's top surface. Not valid when the stage has no deck. */
 		FBox GatherPerformanceArea(const UStageSessionSubsystem& Session)
 		{
@@ -327,7 +306,7 @@ namespace StageAICommandRunner
 					return Refused(Session ? Refusal : Pick(Language, LOCTEXT("NoSession", "There is no stage session in this level."), INVTEXT("Այս մակարդակում բեմի նիստ չկա։")));
 				}
 				// Fixed front and back lights are focused at the performers; without a deck there is no stage to focus on and they hang straight.
-				const FBox Area = IsFocusedAtStage(*Item) ? GatherPerformanceArea(*Session) : FBox(ForceInit);
+				const FBox Area = StageRigFocus::IsFocusedAtStage(Item) ? GatherPerformanceArea(*Session) : FBox(ForceInit);
 				bool bFocused = false;
 				Plan.FixtureItem = Item;
 				for (const FTransform& Transform : Transforms)
@@ -335,9 +314,9 @@ namespace StageAICommandRunner
 					FStageSketchFixturePlan& Planned = Plan.Fixtures.AddDefaulted_GetRef();
 					Planned.Transform = Transform;
 					Planned.Mount = EStageSketchFixtureMount::Truss;
-					if (const TOptional<FVector> Focus = StageAICommandParser::FindFocusPoint(Transform.GetLocation(), Area))
+					if (const TOptional<FVector> Focus = StageRigFocus::FindFocusPoint(Transform.GetLocation(), Area))
 					{
-						Planned.Transform.SetRotation(StageAICommandParser::AimHungFixture(Transform.GetLocation(), *Focus).Quaternion());
+						Planned.Transform.SetRotation(StageRigFocus::AimHungFixture(Transform.GetLocation(), *Focus).Quaternion());
 						bFocused = true;
 					}
 				}

@@ -11284,11 +11284,76 @@ All times in ms.
   - present as the control: the file field names "conversation" and "refused".
 - **Not verified:** a person using the panel by mouse; the online model's lines (they are ordinary messages); a publish to the real cloud server (the server test covers `sceneCheck`).
 
-**Commit:** uncommitted (working tree).
+**Commit:** `bee39fe`. STATE #119 carries `b90aecc`.
 
 **Known issues / follow-ups**
 - **Gevor:** talk to the assistant, save, open another stage, then open the saved one again (also after a restart); the chat comes back with SHOW ME on answers. Publishing the stage must not carry the chat.
 - Opening a scene drops the chat of an untitled stage without asking, because the chat alone is not an unsaved change; the stage's own changes still ask.
 - Restored lines look like live ones; a quiet "saved with this stage" divider is a follow-up.
 - From #119: Sketch-hung fixtures still point straight down; moving-head home focus; middle runs named by number.
+- The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #121 — The Sketch window focuses hung fixed lights on the drawn stage (2026-11-26)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked for the next self-contained item after #120. The pick is the open #119 / #120 follow-up "Sketch-hung fixtures still point straight down". The same rig looked different depending on whether the assistant or the Sketch window hung it.
+- **Left open:**
+  - the restored-conversation divider and the CLEAR prompt (cosmetic);
+  - naming middle runs (wording);
+  - a moving-head home focus (it would write pan / tilt programmer state at placement, which needs a design);
+  - the Cue timeline (a new panel).
+- **Checked first:**
+  - #120 is committed as `bee39fe` (recorded above).
+  - `StageSketchGenerator::PlanFixture` hung every fixture on drawn truss with `FRotator(0, 0, 180)`. It knows the decks drawn in the same sketch (`FPlannedDeck`: world outline, top) and the chosen fixture item (`Rules.FixtureItem`, a raw `UBaseItemData*`).
+  - The focus helpers lived in `StageAICommandParser` (#119) and the which-fixtures rule in an anonymous function of the runner.
+  - The existing `Sketch.Plan` test uses a plain `UBaseItemData` fixture, so its roll-180 assertion is unaffected.
+  - Build from Photo (`StageVisionBom`) hangs its own fixtures separately and is not changed here.
+- **Measured before:** the new `StageCraft.Sketch.HungFocus`, run against the old code, failed only its two focus checks: front and back pars hung straight down. The placement and straight-hang checks passed.
+- **Change:**
+  - New pure `StageRigFocus` (`Public/Placement/StageRigFocus.h`, `Private/Placement/StageRigFocus.cpp`):
+    - `FocusHeight`, `FindFocusPoint` and `AimHungFixture`, moved unchanged from the parser;
+    - `IsFocusedAtStage(const UBaseItemData*)`, moved from the runner; it now casts itself, so non-fixtures are false;
+    - `HungRotation(Item, Spot, Area)`.
+  - The header includes `Data/BaseItemData.h`, because an elaborated `class UBaseItemData` inside the namespace would declare a new `StageRigFocus::UBaseItemData` (Rules.md Code Standards).
+  - The assistant's runner and `StageAITrussTests` call `StageRigFocus`.
+  - `PlanFixture` builds the box of the drawn decks' outlines at their tops and hangs with `HungRotation`.
+
+**Files**
+- New: `Source/ModularSceneBuilder/Public/Placement/StageRigFocus.h`, `Source/ModularSceneBuilder/Private/Placement/StageRigFocus.cpp`
+- `Source/ModularSceneBuilder/Public/AI/StageAICommandParser.h`, `Private/AI/StageAICommandParser.cpp` (focus helpers and the `Math/RotationMatrix.h` include removed)
+- `Source/ModularSceneBuilder/Private/AI/StageAICommandRunner.cpp` (uses `StageRigFocus`; its own `IsFocusedAtStage` removed)
+- `Source/ModularSceneBuilder/Private/Sketch/StageSketchGenerator.cpp` (hung rotation)
+- Tests: `Private/Sketch/Tests/StageSketchTests.cpp` (new `StageCraft.Sketch.HungFocus`), `Private/AI/Tests/StageAITrussTests.cpp` (namespace)
+- `Docs/ADR/0015-sketch-to-stage.md` (status, §6), `Docs/ADR/0016-ai-assistant.md` (§8 names), `Docs/CURRENT_SYSTEMS.md` (Sketch row), `tasks/todo.md` (Phase 67), `STATE.md` (#120 commit, this entry)
+- No Blueprint, asset, map or ini file.
+
+**Verification**
+- **Test `StageCraft.Sketch.HungFocus`:**
+  - a 16 × 16 m deck 120 cm high (X −1000..600) with truss at X −600 and X 400, 7 m up;
+  - a front LED par beam along (400, 0, −430), a back par along (−600, 0, −430), and a par on the deck not turned;
+  - a moving head, a blinder, a non-fixture item, and pars in a sketch without a deck all hang straight.
+- **Mutations** (applied together, then reverted; `grep MUTATION` is clean):
+  - the which-fixtures rule saying yes to every fixed fixture fails "Blinders hang straight";
+  - the generator ignoring the deck height fails both focus checks.
+  - Running the test against the old code is the third: no focus at all fails the same two.
+- **Suites:** `StageCraft.Sketch` 11/11, `AI.TrussHang` passes; full `RunAutomation.ps1 -Filter StageCraft -NullRHI` 324/324, user data unchanged (181 files).
+- **`-game` `SketchFocus121`:**
+  - a scene file with the sketch (deck, two truss lines, three hung pars, one on the deck; the fixture item `DA_Fixture_ParRGBWA`) was loaded and generated;
+  - front pars at P 42.93°, the back par at P −54.37° (the same as the assistant's in #119), and the deck par at R(0);
+  - the generation is one undo step ("Generate from Sketch (7 items)"), and Ctrl+Z undid it;
+  - screenshot `Window_190953.png`.
+  - The scene file was removed after the run. Console `Sketch.Add` needs `x:y` points inside `-ExecCmds` (commas split commands), and there is no console command to choose the Sketch fixture item, so the scene file route was used.
+- **Builds:** Editor Development, Game Development and Game Shipping succeeded with no warnings. The Shipping exe (19:11) was built after the last source edit.
+- **Shipping scan** (ASCII and UTF-16 at both alignments):
+  - absent: "HungFocus", the test messages, "MUTATION", `StageCraft.Sketch.Generate`, `StageCraft.Assistant.Ask`;
+  - present as the control: "spread along it and focused on the stage" and "conversation".
+- **Not verified:** a person drawing it with the mouse in the Sketch window.
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **Gevor:** in the Sketch window choose an LED par, draw a deck with a truss line in front and one behind, put fixtures on the lines and GENERATE; the pars should point at the deck.
+- The Sketch only knows the decks drawn in the sketch. Truss and pars sketched over decks already on the stage still hang straight.
+- Build from Photo (Vision) still hangs its fixtures straight.
+- From #119 / #120: moving-head home focus, middle runs named by number, the restored-conversation divider.
 - The Obsidian vault on S: is still unreachable, so there is no session log.

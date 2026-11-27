@@ -9,7 +9,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Actors/ModularBaseActor.h"
+#include "Algo/AllOf.h"
 #include "Data/BaseItemData.h"
+#include "Data/LightingFixtureData.h"
 #include "Data/StageDeckData.h"
 #include "Data/StageSpanData.h"
 #include "Misc/AutomationTest.h"
@@ -380,6 +382,72 @@ bool FStageSketchPlanTest::RunTest(const FString& Parameters)
 
 	TestEqual(TEXT("An empty sketch plans nothing"), StageSketchGenerator::BuildPlan({}, Rules).Num(), 0);
 	TestFalse(TEXT("DescribePlan names what is built"), StageSketchGenerator::DescribePlan(Plan).IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStageSketchHungFocusTest, "StageCraft.Sketch.HungFocus", StageSketchTests::Flags)
+
+/**
+ * Fixed lights hung on drawn truss are focused on the drawn stage like the assistant's (Docs/ADR/0015 section 6, STATE.md #121): a
+ * Concert-like sketch, a 16 x 16 m deck 120 cm high (X -1000..600) with a front truss at X -600 and a back truss at X 400, 7 m up.
+ */
+bool FStageSketchHungFocusTest::RunTest(const FString& Parameters)
+{
+	using namespace StageSketchTests;
+
+	FItems Items;
+	ULightingFixtureData* Par = NewObject<ULightingFixtureData>(GetTransientPackage());
+	Par->DisplayName = FText::FromString(TEXT("Test Par"));
+	Par->FixtureKind = EStageFixtureKind::LEDPar;
+	Par->bHasPanTilt = false;
+	ULightingFixtureData* Mover = NewObject<ULightingFixtureData>(GetTransientPackage());
+	Mover->DisplayName = FText::FromString(TEXT("Test Moving Head"));
+	Mover->FixtureKind = EStageFixtureKind::MovingHeadBeam;
+	ULightingFixtureData* Blinder = NewObject<ULightingFixtureData>(GetTransientPackage());
+	Blinder->FixtureKind = EStageFixtureKind::Blinder;
+	Blinder->bHasPanTilt = false;
+
+	const FStageSketchStroke Deck = MakeStroke(EStageSketchStrokeKind::Shape, { FVector2D(-1000, -800), FVector2D(600, -800), FVector2D(600, 800), FVector2D(-1000, 800) }, true, 120.f);
+	const FStageSketchStroke FrontTruss = MakeStroke(EStageSketchStrokeKind::Truss, { FVector2D(-600, -800), FVector2D(-600, 800) }, false);
+	const FStageSketchStroke BackTruss = MakeStroke(EStageSketchStrokeKind::Truss, { FVector2D(400, -800), FVector2D(400, 800) }, false);
+	const FStageSketchStroke FrontMarker = MakeStroke(EStageSketchStrokeKind::Fixture, { FVector2D(-590, -200) });
+	const FStageSketchStroke BackMarker = MakeStroke(EStageSketchStrokeKind::Fixture, { FVector2D(410, 200) });
+	const FStageSketchStroke DeckMarker = MakeStroke(EStageSketchStrokeKind::Fixture, { FVector2D(0, 0) });
+
+	const auto Plan = [&Items](UBaseItemData* Fixture, TArray<FStageSketchStroke> Strokes)
+	{
+		FStageSketchBuildRules Rules = Items.MakeRules();
+		Rules.TrussHeight = 700.0;
+		Rules.FixtureItem = Fixture;
+		return StageSketchGenerator::BuildPlan(Strokes, Rules);
+	};
+	const auto Beam = [](const FStageSketchFixturePlan& Fixture) { return Fixture.Transform.GetRotation().RotateVector(FVector::UpVector); };
+
+	const FStageSketchBuildPlan Pars = Plan(Par, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker, DeckMarker });
+	if (TestEqual(TEXT("Pars: two hung, one on the deck"), Pars.Fixtures.Num(), 3))
+	{
+		const FStageSketchFixturePlan& Front = Pars.Fixtures[0];
+		const FStageSketchFixturePlan& Back = Pars.Fixtures[1];
+		TestTrue(TEXT("Front par hangs at the truss"), Front.Mount == EStageSketchFixtureMount::Truss && Front.Transform.GetLocation().Equals(FVector(-600, -200, 700)));
+		TestTrue(TEXT("... focused upstage onto the deck's depth centre, a face above it"),
+			Beam(Front).Equals(FVector(400.0, 0.0, -430.0).GetSafeNormal(), 1.e-4));
+		TestTrue(TEXT("Back par focused downstage onto the same performers"), Back.Mount == EStageSketchFixtureMount::Truss
+			&& Beam(Back).Equals(FVector(-600.0, 0.0, -430.0).GetSafeNormal(), 1.e-4));
+		TestTrue(TEXT("A par standing on the deck is not turned"), Pars.Fixtures[2].Mount == EStageSketchFixtureMount::Deck
+			&& Pars.Fixtures[2].Transform.GetRotation().Equals(FQuat::Identity, 1.e-6));
+	}
+
+	const auto HangsStraight = [&Beam](const FStageSketchBuildPlan& Built)
+	{
+		return Built.Fixtures.Num() == 2 && Algo::AllOf(Built.Fixtures, [&Beam](const FStageSketchFixturePlan& Fixture)
+		{
+			return Fixture.Mount == EStageSketchFixtureMount::Truss && Beam(Fixture).Equals(FVector(0.0, 0.0, -1.0), 1.e-6);
+		});
+	};
+	TestTrue(TEXT("Moving heads hang straight (pan / tilt aims them)"), HangsStraight(Plan(Mover, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker })));
+	TestTrue(TEXT("Blinders hang straight (the designer turns them)"), HangsStraight(Plan(Blinder, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker })));
+	TestTrue(TEXT("Not a lighting fixture: straight"), HangsStraight(Plan(Items.Fixture, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker })));
+	TestTrue(TEXT("No deck drawn: nothing to focus on, straight"), HangsStraight(Plan(Par, { FrontTruss, BackTruss, FrontMarker, BackMarker })));
 	return true;
 }
 

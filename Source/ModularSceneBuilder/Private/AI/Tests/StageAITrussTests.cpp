@@ -13,6 +13,7 @@
 #include "AI/StageAICommandParser.h"
 #include "AI/StageAICommandSchema.h"
 #include "AI/StageAIToolCatalogue.h"
+#include "Placement/StageRigFocus.h"
 #include "Algo/AllOf.h"
 #include "Misc/AutomationTest.h"
 
@@ -149,28 +150,28 @@ bool FStageAITrussHangTest::RunTest(const FString& Parameters)
 	{
 		const FBox Stage(FVector(-1000.0, -800.0, 0.0), FVector(500.0, 800.0, 120.0));
 		const FVector FrontSpot(-600.0, -700.0, 700.0);
-		const TOptional<FVector> FrontFocus = StageAICommandParser::FindFocusPoint(FrontSpot, Stage);
+		const TOptional<FVector> FrontFocus = StageRigFocus::FindFocusPoint(FrontSpot, Stage);
 		TestTrue(TEXT("Front truss: focused at the stage's depth centre, its own Y, a face above the deck"),
 			FrontFocus.IsSet() && FrontFocus->Equals(FVector(-250.0, -700.0, 270.0)));
 		TestTrue(TEXT("Back truss: the same depth centre, so it back-lights the same performers"),
-			StageAICommandParser::FindFocusPoint(FVector(400.0, 400.0, 700.0), Stage).Get(FVector::ZeroVector).Equals(FVector(-250.0, 400.0, 270.0)));
+			StageRigFocus::FindFocusPoint(FVector(400.0, 400.0, 700.0), Stage).Get(FVector::ZeroVector).Equals(FVector(-250.0, 400.0, 270.0)));
 		TestTrue(TEXT("Wider than the stage: Y kept within it"),
-			StageAICommandParser::FindFocusPoint(FVector(-600.0, -1200.0, 700.0), Stage).Get(FVector::ZeroVector).Equals(FVector(-250.0, -800.0, 270.0)));
-		TestFalse(TEXT("No deck: nothing to focus on"), StageAICommandParser::FindFocusPoint(FrontSpot, FBox(ForceInit)).IsSet());
-		TestFalse(TEXT("Hung below the focus: nothing to aim down at"), StageAICommandParser::FindFocusPoint(FVector(-600.0, 0.0, 200.0), Stage).IsSet());
+			StageRigFocus::FindFocusPoint(FVector(-600.0, -1200.0, 700.0), Stage).Get(FVector::ZeroVector).Equals(FVector(-250.0, -800.0, 270.0)));
+		TestFalse(TEXT("No deck: nothing to focus on"), StageRigFocus::FindFocusPoint(FrontSpot, FBox(ForceInit)).IsSet());
+		TestFalse(TEXT("Hung below the focus: nothing to aim down at"), StageRigFocus::FindFocusPoint(FVector(-600.0, 0.0, 200.0), Stage).IsSet());
 
 		// The beam is the fixture's local +Z.
-		const FRotator FrontAim = StageAICommandParser::AimHungFixture(FrontSpot, *FrontFocus);
+		const FRotator FrontAim = StageRigFocus::AimHungFixture(FrontSpot, *FrontFocus);
 		const FVector Beam = FrontAim.RotateVector(FVector::UpVector);
 		TestTrue(TEXT("Aimed: the beam points at the focus"), Beam.Equals((*FrontFocus - FrontSpot).GetSafeNormal(), 1.e-4));
 		TestTrue(TEXT("... tilted upstage, about 39 degrees from straight down"),
 			FMath::IsNearlyEqual(FMath::RadiansToDegrees(FMath::Acos(-Beam.Z)), 39.15, 0.05) && Beam.X > 0.0);
 		TestTrue(TEXT("... tilting about the truss: the fixture's Y stays along the run"), FrontAim.RotateVector(FVector::RightVector).Equals(FVector(0.0, -1.0, 0.0), 1.e-4));
 
-		const FRotator Straight = StageAICommandParser::AimHungFixture(FrontSpot, FVector(-600.0, -700.0, 0.0));
+		const FRotator Straight = StageRigFocus::AimHungFixture(FrontSpot, FVector(-600.0, -700.0, 0.0));
 		TestTrue(TEXT("Straight below: the plain hung rotation"), Straight.Quaternion().Equals(FRotator(0.0, 0.0, 180.0).Quaternion(), 1.e-4));
 		TestTrue(TEXT("A target above is not aimed at: the plain hung rotation"),
-			StageAICommandParser::AimHungFixture(FrontSpot, FVector(0.0, 0.0, 900.0)).Quaternion().Equals(FRotator(0.0, 0.0, 180.0).Quaternion(), 1.e-4));
+			StageRigFocus::AimHungFixture(FrontSpot, FVector(0.0, 0.0, 900.0)).Quaternion().Equals(FRotator(0.0, 0.0, 180.0).Quaternion(), 1.e-4));
 	}
 	return true;
 }

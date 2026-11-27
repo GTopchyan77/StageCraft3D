@@ -6,6 +6,7 @@
 #include "Data/StageDeckData.h"
 #include "Data/StageSpanData.h"
 #include "Placement/StageDeckMath.h"
+#include "Placement/StageRigFocus.h"
 #include "Placement/StageSpanMath.h"
 #include "Sketch/StageSketchMath.h"
 
@@ -191,8 +192,18 @@ namespace StageSketchGenerator
 			if (FindTrussMount(Marker, Trusses, Rules, Mount))
 			{
 				Planned.Mount = EStageSketchFixtureMount::Truss;
-				// Hung under the truss: upside down, clamped to its bottom chord.
-				Planned.Transform = FTransform(FRotator(0.0, 0.0, 180.0), FVector(Mount.X, Mount.Y, Rules.TrussHeight));
+				// Hung under the truss, clamped to its bottom chord: upside down, and a fixed front or back light focused on the decks
+				// drawn with it as the assistant hangs one (Docs/ADR/0015 §6).
+				FBox Area(ForceInit);
+				for (const FPlannedDeck& Deck : Decks)
+				{
+					for (const FVector2D& Corner : Deck.Outline)
+					{
+						Area += FVector(Corner, Deck.Top);
+					}
+				}
+				const FVector Location(Mount.X, Mount.Y, Rules.TrussHeight);
+				Planned.Transform = FTransform(StageRigFocus::HungRotation(Rules.FixtureItem, Location, Area), Location);
 			}
 			else
 			{

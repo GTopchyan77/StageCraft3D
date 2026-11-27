@@ -165,24 +165,6 @@ namespace StageAICommandParser
 	 * less than 1 or more than Free holds.
 	 */
 	MODULARSCENEBUILDER_API TArray<FVector> SpreadOverSpots(TConstArrayView<FVector> Free, int32 Count);
-
-	/** How far above the stage deck hung fixed fixtures are focused (cm): a performer's face, where a rigger aims front and back light. */
-	constexpr double FocusHeight = 150.0;
-
-	/**
-	 * Where a fixed fixture (one without pan / tilt) hung at Spot is focused (Docs/ADR/0016 §8): the performance Area's centre in
-	 * depth (X), Spot's own Y kept within the Area's width (so a row of them covers the width instead of meeting in one hot spot),
-	 * FocusHeight above the Area's top (Max.Z). Area is the stage decks' world box. Unset when Area is not valid or Spot is not
-	 * above the focus, where there is nothing to aim down at.
-	 */
-	MODULARSCENEBUILDER_API TOptional<FVector> FindFocusPoint(const FVector& Spot, const FBox& Area);
-
-	/**
-	 * The rotation of a fixture hung at Spot whose beam (the fixture's local +Z) points at Target, tilted from the plain hung
-	 * rotation (roll 180) so its local X stays in the vertical plane through world X. The plain hung rotation when Target is not
-	 * below Spot.
-	 */
-	MODULARSCENEBUILDER_API FRotator AimHungFixture(const FVector& Spot, const FVector& Target);
 }
 
 /** The assistant's words (Docs/ADR/0016-ai-assistant.md §2.3): help, answers to questions and explanations. Pure. */

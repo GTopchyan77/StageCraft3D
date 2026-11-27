@@ -1,6 +1,6 @@
 # ADR 0015: Sketch to Stage (2D drawing window and 3D generation)
 
-- **Status:** accepted. See STATE.md #42; amended in §5 (STATE.md #113: saved with the scene).
+- **Status:** accepted. See STATE.md #42; amended in §5 (STATE.md #113: saved with the scene) and §6 (STATE.md #121: hung fixed lights focused on the stage).
 - **Related:**
   - ADR 0005 §2 and ADR 0007 §4 (spans and drawn paths: the truss lines become `AStageSpanActor` paths).
   - ADR 0003 and ADR 0004 §3.3 (undo history, `FStageBatchCommand`), ADR 0010 (rules decide undo).
@@ -146,3 +146,32 @@ The menus are pure functions of the sketch's state (`StageSketchMenus`), tested 
 - **Measured after** (`Sketch113After`, `Sketch113Fresh`): sketch edits show "unsaved changes"; the file is v13 with the sketch; clear, then load, gives 3 strokes at truss 750 cm, stage clean; a fresh launch that loads the scene gives the same, shown in the Sketch window.
 
 Rollback: stop writing `"sketch"` (and the session binding); v13 files still load, because the field is optional.
+
+## 6. Amendment: hung fixed lights focused on the stage (STATE.md #121, 2026-11-26)
+
+**Measured before** (new test `StageCraft.Sketch.HungFocus`, run before the change):
+- Pars drawn on a front truss (X −600) and a back truss (X 400) over a drawn 120 cm deck hung straight down (roll 180), like every fixture the Sketch window hangs.
+- The AI assistant had focused the same pars on the stage since STATE.md #119. The same rig therefore looked different depending on how it was added.
+
+**Decision:**
+- **One rule for every hanging path:** `StageRigFocus` (`Placement/StageRigFocus.h`), moved out of the assistant's parser.
+  - `IsFocusedAtStage(Item)`: fixed LED pars, profiles and fresnels.
+  - `FindFocusPoint`: the deck box's centre in depth, the fixture's own Y kept within the deck width, 150 cm above the top.
+  - `AimHungFixture`, and `HungRotation`, which combines them.
+- **What the Sketch focuses on:** a fixture hung on drawn truss is focused on the decks drawn in the same sketch (`FPlannedDeck` outlines at their tops).
+- **What stays straight:**
+  - moving heads, blinders, strobes and bars;
+  - fixtures in a sketch without a deck;
+  - fixtures standing on a deck or the floor.
+- **Where it applies:** a photo imported into the sketch becomes strokes and gets the same rule. Build from Photo (Vision, `StageVisionBom`) places its own hung fixtures and still hangs them straight; this is a follow-up.
+
+**Not done:** decks already on the stage are not considered, only the ones drawn in the sketch, because the generator sees only the sketch. A sketch of truss alone over an existing stage still hangs straight; this is a follow-up.
+
+**Verified:**
+- **Test `StageCraft.Sketch.HungFocus`:**
+  - a front par aims along (400, 0, −430) and a back par along (−600, 0, −430);
+  - a deck par is not turned;
+  - moving heads, blinders, non-fixtures and a sketch without a deck hang straight.
+- **`-game` `SketchFocus121`:**
+  - a sketch loaded from a scene file with a 16 × 16 m deck at 120 cm and pars generated front pars at P 42.93°, the back par at P −54.37° and the deck par at R(0), matching the assistant's;
+  - the generation is one undo step.
