@@ -117,7 +117,9 @@ void UStageAICommandSubsystem::AddMessage(EStageAISpeaker Speaker, EStageAIOutco
 	Message.ProposalId = ProposalId;
 	if (Messages.Num() > MaxMessages)
 	{
-		Messages.RemoveAt(0, Messages.Num() - MaxMessages);
+		const int32 Dropped = Messages.Num() - MaxMessages;
+		Messages.RemoveAt(0, Dropped);
+		RestoredMessageCount = FMath::Max(0, RestoredMessageCount - Dropped);
 	}
 	OnConversationChanged.Broadcast();
 }
@@ -156,6 +158,7 @@ void UStageAICommandSubsystem::RestoreSceneConversation(TConstArrayView<FStageSc
 		Message.Reference.Control = Line.Control;
 		Message.Reference.SourceTitle = Line.SourceTitle;
 	}
+	RestoredMessageCount = Messages.Num();
 	// These name fixtures, listings and plans of the stage that was open before; on another stage they would act on the wrong things.
 	PurchaseOffer.Reset();
 	Proposal.Reset();
@@ -1121,6 +1124,7 @@ void UStageAICommandSubsystem::ClearConversation()
 		return;
 	}
 	Messages.Reset();
+	RestoredMessageCount = 0;
 	PurchaseOffer.Reset();
 	Proposal.Reset();
 	LastListing.Invalidate();

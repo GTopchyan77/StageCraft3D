@@ -11654,11 +11654,70 @@ All times in ms.
   - present as the control: "Several deck surfaces were read", "truss runs were read; the first", "spread along it and facing the audience".
 - **Not verified:** a real photo read by the online model and built in `-game` (needs an API key and a network call); the Vision Inspector's BUILD button by hand.
 
-**Commit:** uncommitted (working tree).
+**Commit:** `760b325`. STATE #124 carries `d26e3cf`.
 
 **Known issues / follow-ups**
 - **Gevor:** with the online model, read a photo of a rig with front-truss pars and blinders and BUILD IN SCENE. The pars should point at the stage and the blinders at the audience.
 - Every way of hanging a light now shares `StageRigFocus`. Moving-head home focus (pan / tilt) is the remaining rig follow-up.
 - The #120 restored-conversation divider and CLEAR prompt; the Cue timeline.
 - Other test code may hold pointers into temporaries in the same way. Only this file was checked.
+- The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #126 — Restored assistant lines are set apart in the chat (2026-11-27)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked for the next self-contained item after #125. The pick is the #120 follow-up: a quiet "saved with this stage" divider before restored lines.
+- **Why this one:**
+  - After a scene opens, its saved lines read exactly like a live conversation, although "them", "again" and the open card were forgotten with the switch.
+  - Moving-head home focus needs a design for pan / tilt defaults, and the Cue timeline is a new panel.
+- **Left as it is (decision, ADR 0016 §9):** CLEAR or opening another scene still does not ask to save when the conversation is the only change. #120 decided a chat is not an unsaved change; asking would bring the close prompt back after every question.
+- **Checked first:**
+  - #125 is committed as `760b325` (recorded above).
+  - `UStageAICommandSubsystem::RestoreSceneConversation` rebuilds `Messages` from the file. Nothing records which lines came from it.
+  - `UStageAIAssistantWidget::Rebuild` draws one row per message, with a per-index row cache keyed by `MakeMessageKey`.
+  - Lines are removed only when the oldest drop past `MaxMessages` (200) in `AddMessage`, or by `ClearConversation`.
+- **Measured before:** the new checks in `StageCraft.Assistant.SceneConversation` were compiled against a stub `GetRestoredMessageCount` that returned 0. Four failed:
+  - the saved lines are marked after new ones (expected 6);
+  - all 200 restored lines are saved lines;
+  - the count drops as old lines are pushed out (expected 198);
+  - the line before the divider is the newest saved one.
+  The 0 checks (empty restore, CLEAR) passed trivially.
+- **Change:**
+  - `UStageAICommandSubsystem::GetRestoredMessageCount` returns the number of the oldest messages that came from the scene file. `RestoreSceneConversation` sets it, `AddMessage` lowers it by the lines dropped past 200, and `ClearConversation` resets it to 0.
+  - The panel draws a quiet labelled rule, SAVED WITH THIS STAGE (with a tooltip saying "them" / "again" no longer refer to those lines), above the restored lines. A second rule, THIS SESSION, appears before the first newer line.
+  - The rules are built on each rebuild and are not messages, so they are never saved, copied or counted, and the message row cache is untouched.
+
+**Files**
+- `Source/ModularSceneBuilder/Public/AI/StageAICommandSubsystem.h`, `Private/AI/StageAICommandSubsystem.cpp` (`GetRestoredMessageCount`, `RestoredMessageCount`)
+- `Source/ModularSceneBuilder/Public/UI/StageAIAssistantWidget.h`, `Private/UI/StageAIAssistantWidget.cpp` (`MakeDivider`, the two rules in `Rebuild`)
+- `Source/ModularSceneBuilder/Private/AI/Tests/StageAISceneConversationTests.cpp` (+10 checks)
+- `Docs/ADR/0016-ai-assistant.md` (status, §9 "Restored lines set apart"), `Docs/CURRENT_SYSTEMS.md` (AI Assistant row), `tasks/todo.md` (Phase 68), `STATE.md` (#125 commit, this entry)
+- No Blueprint, asset, map or ini file.
+
+**Verification**
+- **`StageCraft.Assistant.SceneConversation`:**
+  - after restoring 6 lines and a new prompt, the count stays 6 with newer lines after them;
+  - an empty restore gives 0;
+  - 205 restored lines give 200. One more prompt pushes the two oldest out: the count is 198, and the line before the divider is "line 204";
+  - CLEAR gives 0, and a prompt after CLEAR is not a saved line.
+- **Mutations** (applied together, run, reverted; `grep MUTATION` is clean):
+  - `AddMessage` not lowering the count fails "the saved count drops" (200 instead of 198);
+  - `ClearConversation` not resetting it fails both CLEAR checks.
+- **Suites:** `StageCraft.Assistant` 16/16. Full `RunAutomation.ps1 -Filter StageCraft -NullRHI` 329/329, user data unchanged (181 files).
+- **`-game` `Chat126`** (Concert, Editor binaries):
+  - two questions, Save, New from Template, Load: the file holds 4 lines, and the chat is back;
+  - "list cues" then shows THIS SESSION above the new line (`Assistant_122639.png`); the transcript has 6 lines.
+- **`-game` `Chat126Top`** (the saved file copied in and removed after): Load, a new line, panel scrolled to the start. SAVED WITH THIS STAGE sits above "how many fixtures are there" (`Assistant_122747.png`).
+- **Builds:** Editor Development, Game Development and Game Shipping succeeded with no warnings. The Shipping exe (12:30) was built after the last source edit.
+- **Shipping scan** (ASCII and UTF-16):
+  - absent: "SceneConversation", the test messages ("The saved lines stay marked", "A prompt after CLEAR"), "MUTATION", `StageCraft.Assistant.Ask`, the Verbose panel log;
+  - present as the control: "SAVED WITH THIS STAGE", "THIS SESSION", the tooltip text.
+- **Not verified:** a person scrolling the panel by mouse; the look at other theme sizes or when the panel is floating.
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **Gevor:** talk to the assistant, save, open another stage, reopen the saved one, and ask something new. SAVED WITH THIS STAGE should sit above the old lines and THIS SESSION above the new one.
+- CLEAR or opening another scene does not ask to save when only the conversation changed (by decision, see above).
+- Moving-head home focus (pan / tilt); the Cue timeline.
 - The Obsidian vault on S: is still unreachable, so there is no session log.

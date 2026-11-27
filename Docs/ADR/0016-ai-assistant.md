@@ -1,6 +1,6 @@
 # ADR 0016: AI Assistant (chat panel and natural-language commands)
 
-- **Status:** accepted. See STATE.md #43; §6 amendment (STATE.md #114: bill of materials answers); §7 amendment (STATE.md #115: export completion in the chat); §8 amendment (STATE.md #117: fixtures hung on the truss; #118 Armenian run words; #119 fixed lights focused on the stage; #122 runs named by place or number; #124 blinders face the audience); §9 amendment (STATE.md #120: the conversation saved with the scene).
+- **Status:** accepted. See STATE.md #43; §6 amendment (STATE.md #114: bill of materials answers); §7 amendment (STATE.md #115: export completion in the chat); §8 amendment (STATE.md #117: fixtures hung on the truss; #118 Armenian run words; #119 fixed lights focused on the stage; #122 runs named by place or number; #124 blinders face the audience); §9 amendment (STATE.md #120: the conversation saved with the scene; #126 the restored lines set apart).
 - **Related:**
   - ADR 0015 §2.5 (sketch plans placed all or nothing, one undo step): the assistant places fixtures through the same plan and builder.
   - ADR 0011 §2.2 (cue requests), ADR 0012 / 0014 (report exports), ADR 0009 (outdoor environment).
@@ -248,5 +248,13 @@ Remove `Source/ModularSceneBuilder/*/AI/`, the panel definition and its menu ent
 - **Saved:** the v14 file holds 7 lines, including a knowledge answer with `StageCraft.Panel.Patch` / `AutoPatch`.
 - **New from Template:** opens with an empty chat; "make them blue" says nothing is selected.
 - **Load:** restores the 7 lines with SHOW ME and the citation; the scene stays clean.
+
+**Restored lines set apart (STATE.md #126, 2026-11-27):**
+- **Measured before:** restored lines looked exactly like live ones, and nothing recorded which lines came from the file. The new `Assistant.SceneConversation` checks failed on a stub count of 0.
+- **Decision:** `UStageAICommandSubsystem::GetRestoredMessageCount` is the number of the oldest messages that came from the file.
+  - `RestoreSceneConversation` sets it, and dropping the oldest lines past `MaxMessages` lowers it.
+  - CLEAR and a scene with no conversation make it 0.
+  - The panel draws a quiet rule, SAVED WITH THIS STAGE, above them and a second rule, THIS SESSION, once newer lines follow. The rules are built on each rebuild and are not messages, so they are never saved, copied or counted.
+- **Not done:** CLEAR, or opening another scene, still does not ask to save when the conversation is the only change. A chat is not an unsaved change (above), and a close prompt would ask after every question.
 - **Fresh launch:** shows the same 7 lines.
 - **Tests:** `StageCraft.Scene.Conversation`, `StageCraft.Assistant.SceneConversation`, `StageCraft.Marketplace.Package.RoundTrip`; server `package.test.ts`.

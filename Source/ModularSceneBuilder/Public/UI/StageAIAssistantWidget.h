@@ -52,6 +52,8 @@ private:
 	class UWidget* BuildInputRow();
 	/** One conversation line; MessageIndex is its index in the conversation, for its SHOW ME button. */
 	class UWidget* BuildMessage(const struct FStageAIMessage& Message, int32 MessageIndex);
+	/** A quiet labelled rule between conversation lines: where the lines saved with the stage begin and end. */
+	class UWidget* MakeDivider(const FText& Label, const FText& Tip);
 	class UStageChoiceButton* MakeButton(const FText& Label, const FText& Tip, int32 Index, void (UStageAIAssistantWidget::*Handler)(int32), bool bPrimary);
 	class UTextBlock* MakeText(const FText& Text, int32 Size, FName Typeface, const FLinearColor& Color) const;
 	/** A message body the user can select with the mouse and copy with Ctrl+C or the context menu; read-only, wraps. */

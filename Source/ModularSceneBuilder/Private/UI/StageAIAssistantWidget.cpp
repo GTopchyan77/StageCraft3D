@@ -444,6 +444,33 @@ UWidget* UStageAIAssistantWidget::BuildMessage(const FStageAIMessage& Message, i
 	return Row;
 }
 
+UWidget* UStageAIAssistantWidget::MakeDivider(const FText& Label, const FText& Tip)
+{
+	using namespace StageCraftWidgetStyle;
+	const UStageCraftUITheme& Palette = GetTheme();
+	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	Row->SetToolTipText(Tip);
+	const auto AddRule = [this, Row, &Palette]()
+	{
+		UBorder* Rule = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+		Rule->SetBrush(MakeBox(Palette.Divider));
+		Rule->SetPadding(FMargin(0.f, 0.5f));
+		if (UHorizontalBoxSlot* RuleSlot = Row->AddChildToHorizontalBox(Rule))
+		{
+			RuleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			RuleSlot->SetVerticalAlignment(VAlign_Center);
+		}
+	};
+	AddRule();
+	if (UHorizontalBoxSlot* LabelSlot = Row->AddChildToHorizontalBox(MakeText(Label, 7, TEXT("Bold"), Palette.TextDisabled)))
+	{
+		LabelSlot->SetPadding(FMargin(8.f, 0.f));
+		LabelSlot->SetVerticalAlignment(VAlign_Center);
+	}
+	AddRule();
+	return Row;
+}
+
 void UStageAIAssistantWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
@@ -538,8 +565,20 @@ void UStageAIAssistantWidget::Rebuild()
 			Rows.Reserve(Messages.Num());
 			Keys.Reserve(Messages.Num());
 			int32 Built = 0;
+			// Lines restored from the scene file (Docs/ADR/0016 §9) read like live ones; the rules tell the player which lines were
+			// said in an earlier session, before "them" and the open card were forgotten. Built fresh each time: they are two rows.
+			const int32 Restored = FMath::Min(Assistant->GetRestoredMessageCount(), Messages.Num());
 			for (int32 Index = 0; Index < Messages.Num(); ++Index)
 			{
+				if (Restored > 0 && Index == 0)
+				{
+					AddRow(MakeDivider(LOCTEXT("SavedDivider", "SAVED WITH THIS STAGE"),
+						LOCTEXT("SavedDividerTip", "These lines were saved with the stage in an earlier session. \"Them\" and \"again\" no longer refer to them.")));
+				}
+				else if (Restored > 0 && Index == Restored)
+				{
+					AddRow(MakeDivider(LOCTEXT("SessionDivider", "THIS SESSION"), LOCTEXT("SessionDividerTip", "Lines from now on.")));
+				}
 				const uint32 Key = MakeMessageKey(Messages[Index], Index);
 				UWidget* Row = MessageRowKeys.IsValidIndex(Index) && MessageRowKeys[Index] == Key && MessageRows.IsValidIndex(Index) ? MessageRows[Index].Get() : nullptr;
 				if (!Row)

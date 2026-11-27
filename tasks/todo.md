@@ -969,4 +969,5 @@ Gevor's choices: automation tests on a harness game instance (not AFunctionalTes
 - [x] Never published: StagePackage::Write leaves it out, Read refuses a package with one, cloud sceneCheck accepts v14 and refuses a conversation
 - [x] Tests Scene.Conversation, Assistant.SceneConversation, Marketplace.Package.RoundTrip (three mutations fail them), suite 323/323, server 85/85; -game Chat120After / Chat120Relaunch
 - [ ] Gevor: talk to the assistant, save, open another stage, open the saved one again (and after a restart); the chat comes back with SHOW ME on answers
-- [ ] Follow-up: a quiet "saved with this stage" divider before restored lines; CLEAR asking to save when the conversation is all that changed
+- [x] Restored lines set apart (STATE.md #126): GetRestoredMessageCount (set on restore, lowered as old lines drop past 200, 0 after CLEAR); the panel draws SAVED WITH THIS STAGE above them and THIS SESSION before newer lines; measured before: nothing recorded which lines came from the file (4 new checks failed on a stub); Assistant.SceneConversation +10 checks, two mutations caught
+- [ ] Follow-up (decided against for now, ADR 0016 §9): CLEAR or opening another scene asking to save when the conversation is all that changed

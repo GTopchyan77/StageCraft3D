@@ -124,10 +124,13 @@ bool FStageAssistantSceneConversationTest::RunTest(const FString& Parameters)
 	}));
 	const int32 RanBeforeApply = Executed.Num();
 	TestTrue(TEXT("APPLY after the switch runs nothing (the old card is gone)"), !Assistant->ApplyProposal(AskFirst) && Executed.Num() == RanBeforeApply);
+	TestEqual(TEXT("The saved lines stay marked as saved after new ones"), Assistant->GetRestoredMessageCount(), Captured.Num());
+	TestTrue(TEXT("... and the new ones follow them"), Assistant->GetMessages().Num() > Captured.Num());
 
 	AddInfo(TEXT("A stage saved without a conversation, and one with more lines than the panel keeps."));
 	Assistant->RestoreSceneConversation({});
 	TestTrue(TEXT("No saved conversation: an empty one"), Assistant->GetMessages().IsEmpty());
+	TestEqual(TEXT("... with no saved lines"), Assistant->GetRestoredMessageCount(), 0);
 	TArray<FStageSceneChatLine> Many;
 	for (int32 Index = 0; Index < UStageAICommandSubsystem::MaxMessages + 5; ++Index)
 	{
@@ -138,6 +141,22 @@ bool FStageAssistantSceneConversationTest::RunTest(const FString& Parameters)
 	Assistant->RestoreSceneConversation(Many);
 	TestTrue(TEXT("... capped, keeping the newest"), Assistant->GetMessages().Num() == UStageAICommandSubsystem::MaxMessages
 		&& Assistant->GetMessages()[0].Text.ToString() == TEXT("line 5"));
+	TestEqual(TEXT("... all of them saved lines"), Assistant->GetRestoredMessageCount(), UStageAICommandSubsystem::MaxMessages);
+	const int32 SavedBeforePrompt = Assistant->GetRestoredMessageCount();
+	Assistant->SubmitPrompt(TEXT("add 2 pars"), Executor);
+	TestTrue(TEXT("A new prompt pushes the oldest saved lines out"), Assistant->GetMessages().Num() == UStageAICommandSubsystem::MaxMessages
+		&& Assistant->GetMessages()[0].Text.ToString() != TEXT("line 5"));
+	const int32 Dropped = Assistant->GetMessages().IndexOfByPredicate([](const FStageAIMessage& Message) { return Message.Text.ToString() == TEXT("add 2 pars"); });
+	TestEqual(TEXT("... and the saved count drops with them (the divider stays on the last saved line)"), Assistant->GetRestoredMessageCount(), Dropped);
+	TestTrue(TEXT("... the line before the divider is the newest saved one"), Dropped > 0 && Dropped < SavedBeforePrompt
+		&& Assistant->GetMessages()[Dropped - 1].Text.ToString() == FString::Printf(TEXT("line %d"), UStageAICommandSubsystem::MaxMessages + 4));
+
+	AddInfo(TEXT("CLEAR starts a new conversation: nothing is a saved line any more."));
+	Assistant->ClearConversation();
+	TestTrue(TEXT("Cleared"), Assistant->GetMessages().IsEmpty());
+	TestEqual(TEXT("... with no saved lines"), Assistant->GetRestoredMessageCount(), 0);
+	Assistant->SubmitPrompt(TEXT("add 2 pars"), Executor);
+	TestEqual(TEXT("A prompt after CLEAR is not a saved line"), Assistant->GetRestoredMessageCount(), 0);
 	return true;
 }
 

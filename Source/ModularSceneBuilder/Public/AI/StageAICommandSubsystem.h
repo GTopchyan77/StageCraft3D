@@ -132,6 +132,13 @@ public:
 	 */
 	void RestoreSceneConversation(TConstArrayView<struct FStageSceneChatLine> Lines);
 
+	/**
+	 * How many of the oldest messages came from the scene file (RestoreSceneConversation) rather than this session, so the panel
+	 * can set them apart. Lines added later follow them; dropping the oldest lines past MaxMessages lowers it; CLEAR and a scene
+	 * without a conversation make it 0.
+	 */
+	int32 GetRestoredMessageCount() const { return RestoredMessageCount; }
+
 	EStageAIAssistantState GetState() const { return State; }
 	bool IsBusy() const { return State != EStageAIAssistantState::Idle; }
 
@@ -322,6 +329,8 @@ private:
 	static FText DescribeOffline(const FText& Reason, EStageAILanguage Language);
 
 	TArray<FStageAIMessage> Messages;
+	/** The first this many Messages came from the scene file (GetRestoredMessageCount). */
+	int32 RestoredMessageCount = 0;
 	EStageAIAssistantState State = EStageAIAssistantState::Idle;
 
 	/** The host of the prompt being answered or the plan being applied; reset when idle. */
