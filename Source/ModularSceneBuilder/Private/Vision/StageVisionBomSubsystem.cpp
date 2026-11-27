@@ -353,7 +353,7 @@ bool UStageVisionBomSubsystem::MakeBuildPlan(FStageSketchBuildPlan& OutPlan, FTe
 	OutPlan = StageSketchGenerator::BuildPlan(Input.Strokes, Rules);
 	for (const FStageVisionBomPlacement& Placement : Input.Items)
 	{
-		OutPlan.Items.Add({ Placement.Item, Placement.Transform });
+		OutPlan.Items.Add({ Placement.Item, Placement.Transform, Placement.HomePanTilt });
 	}
 	OutPlan.Warnings.Append(Input.Warnings);
 	if (OutPlan.IsEmpty())

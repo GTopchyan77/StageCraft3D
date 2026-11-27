@@ -9,12 +9,15 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Actors/LightingFixtureActor.h"
 #include "Actors/ModularBaseActor.h"
 #include "Actors/StageDeckActor.h"
 #include "Actors/StageSpanActor.h"
 #include "Components/SelectionComponent.h"
 #include "Components/SpawnSystemComponent.h"
+#include "Data/LightingFixtureData.h"
 #include "Data/StageDeckData.h"
+#include "Data/StageParameterTypes.h"
 #include "Data/StageSpanData.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -23,6 +26,7 @@
 #include "History/StageEditHistorySubsystem.h"
 #include "Interaction/StageParameterInterface.h"
 #include "Misc/AutomationTest.h"
+#include "Placement/StageRigFocus.h"
 #include "Sketch/StageSketchBuilder.h"
 #include "Sketch/StageSketchGenerator.h"
 #include "Sketch/StageSketchMath.h"
@@ -358,6 +362,89 @@ bool FStageSketchStageAreaTest::RunTest(const FString& Parameters)
 		Deck->Destroy();
 		TestFalse(TEXT("Truss alone is no performance area"), Stage.Session->GetPerformanceArea().IsValid != 0);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStageSketchMovingHeadHomeTest, "StageCraft.Sketch.MovingHeadHome", StageSketchWorldTests::Flags)
+
+bool FStageSketchMovingHeadHomeTest::RunTest(const FString& Parameters)
+{
+	using namespace StageSketchWorldTests;
+
+	// A moving head hung on truss is placed with its home pan / tilt on the performers (StageRigFocus, STATE.md #127): the real
+	// fixture shows that aim, keeps it as its home look, and gets it back after undo and redo.
+	FScopedStage Stage;
+	if (!TestNotNull(TEXT("Spawn system"), Stage.Spawner) || !TestNotNull(TEXT("History"), Stage.EditHistory) || !TestNotNull(TEXT("Session"), Stage.Session))
+	{
+		return false;
+	}
+	UStageDeckData* DeckItem = NewObject<UStageDeckData>(GetTransientPackage());
+	DeckItem->DisplayName = FText::FromString(TEXT("Test Deck"));
+	UStageSpanData* TrussItem = NewObject<UStageSpanData>(GetTransientPackage());
+	TrussItem->DisplayName = FText::FromString(TEXT("Test Truss"));
+	TrussItem->SegmentLength = 200.f;
+	TrussItem->Fit = EStageSpanFit::WholeSegments;
+	TrussItem->MaxSegments = 100;
+	ULightingFixtureData* Mover = NewObject<ULightingFixtureData>(GetTransientPackage());
+	Mover->DisplayName = FText::FromString(TEXT("Test Moving Head"));
+	Mover->ActorClass = ALightingFixtureActor::StaticClass();
+	Mover->FixtureKind = EStageFixtureKind::MovingHeadSpot;
+	Mover->bHasPanTilt = true;
+	FStageSketchBuildRules Rules;
+	Rules.DeckItem = DeckItem;
+	Rules.TrussItem = TrussItem;
+	Rules.FixtureItem = Mover;
+	Rules.TrussHeight = 600.0;
+	// An 8 x 6 m deck 80 cm high (X -400..400) with a front truss at X -200 (the truss grid) and a moving head hung at its middle.
+	const FStageSketchStroke Deck = MakeStroke(EStageSketchStrokeKind::Shape, { FVector2D(-400, -300), FVector2D(400, -300), FVector2D(400, 300), FVector2D(-400, 300) }, true);
+	const FStageSketchStroke Truss = MakeStroke(EStageSketchStrokeKind::Truss, { FVector2D(-200, -400), FVector2D(-200, 400) });
+	const FStageSketchStroke Marker = MakeStroke(EStageSketchStrokeKind::Fixture, { FVector2D(-200, 0) });
+
+	const FStageSketchBuildPlan Plan = StageSketchGenerator::BuildPlan({ Deck, Truss, Marker }, Rules);
+	if (!TestTrue(TEXT("Planned with a home aim"), Plan.Fixtures.Num() == 1 && Plan.Fixtures[0].HomePanTilt.IsSet()))
+	{
+		return false;
+	}
+	const FVector2D Home = *Plan.Fixtures[0].HomePanTilt;
+	const FStageSketchBuildOutcome Outcome = StageSketchBuilder::Execute(Plan, *Stage.Spawner, &Allow);
+	if (!TestTrue(TEXT("Deck, truss and moving head placed"), Outcome.IsSuccess() && Outcome.FixtureCount == 1))
+	{
+		return false;
+	}
+
+	const auto CheckFixture = [this, &Stage, &Home](const TCHAR* When)
+	{
+		const ALightingFixtureActor* Fixture = Stage.FindFirst<ALightingFixtureActor>();
+		if (!TestNotNull(*FString::Printf(TEXT("%s: the moving head"), When), Fixture))
+		{
+			return;
+		}
+		TestTrue(*FString::Printf(TEXT("%s: the body hangs plain"), When),
+			Fixture->GetActorQuat().Equals(FRotator(0.0, 0.0, 180.0).Quaternion(), 1.e-4));
+		TestTrue(*FString::Printf(TEXT("%s: it shows the home aim"), When),
+			FMath::IsNearlyEqual(Fixture->GetAttribute(StageCraftTags::Attribute_Pan), float(Home.X), 0.01f)
+			&& FMath::IsNearlyEqual(Fixture->GetAttribute(StageCraftTags::Attribute_Tilt), float(Home.Y), 0.01f));
+		const float* HomePan = Fixture->GetHomeAttributes().Find(StageCraftTags::Attribute_Pan);
+		const float* HomeTilt = Fixture->GetHomeAttributes().Find(StageCraftTags::Attribute_Tilt);
+		TestTrue(*FString::Printf(TEXT("%s: ... as its home look"), When), HomePan && HomeTilt
+			&& FMath::IsNearlyEqual(*HomePan, float(Home.X), 0.01f) && FMath::IsNearlyEqual(*HomeTilt, float(Home.Y), 0.01f));
+		// From the pivots (35 cm below the clamp) to the deck's centre 150 cm above its top.
+		const FVector Pivot = Fixture->GetActorLocation() - FVector(0.0, 0.0, 35.0);
+		TestTrue(*FString::Printf(TEXT("%s: ... the beam on the performers"), When),
+			Fixture->GetActorQuat().RotateVector(StageRigFocus::BeamDirection(Fixture->GetAttribute(StageCraftTags::Attribute_Pan),
+				Fixture->GetAttribute(StageCraftTags::Attribute_Tilt))).Equals((FVector(0.0, 0.0, 230.0) - Pivot).GetSafeNormal(), 1.e-3));
+	};
+	CheckFixture(TEXT("Placed"));
+	TestTrue(TEXT("Tilted upstage, about 31 degrees, no pan"), FMath::IsNearlyEqual(Home.X, 0.0, 1.e-3) && FMath::IsNearlyEqual(Home.Y, -30.83, 0.01));
+
+	Stage.EditHistory->RecordPlacements(Outcome.Placed, FText::FromString(TEXT("Generate from Sketch (3 items)")));
+	TestTrue(TEXT("Undo"), Stage.EditHistory->Undo() == EStageCommandResult::Succeeded && !Stage.FindFirst<ALightingFixtureActor>());
+	TestTrue(TEXT("Redo"), Stage.EditHistory->Redo() == EStageCommandResult::Succeeded);
+	CheckFixture(TEXT("Redone"));
+
+	// No deck anywhere: nothing to aim at, so the fixture's own home (straight down).
+	const FStageSketchBuildPlan Bare = StageSketchGenerator::BuildPlan({ Truss, Marker }, Rules);
+	TestTrue(TEXT("No deck: no home aim planned"), Bare.Fixtures.Num() == 1 && !Bare.Fixtures[0].HomePanTilt.IsSet());
 	return true;
 }
 

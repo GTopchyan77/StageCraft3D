@@ -33,6 +33,24 @@ namespace StageRigFocus
 	MODULARSCENEBUILDER_API bool IsAimedAtAudience(const UBaseItemData* Item);
 
 	/**
+	 * Whether Item is a moving head with pan and tilt channels (STATE.md #127). It hangs plain, body square to the truss, and its
+	 * home pan / tilt points the beam at the performers, the way a programmer sets a rig's home position. False for null, for
+	 * non-fixtures and for fixtures without both channels.
+	 */
+	MODULARSCENEBUILDER_API bool IsHomedAtStage(const UBaseItemData* Item);
+
+	/** The beam direction (fixture actor space) for Pan and Tilt in degrees, as the fixture's pivots turn it; +Z at rest. */
+	MODULARSCENEBUILDER_API FVector BeamDirection(double Pan, double Tilt);
+
+	/**
+	 * Pan and tilt (degrees) that point a fixture's beam along LocalDirection (in the fixture's actor space). The beam at rest leaves
+	 * along +Z; tilt turns it about Y towards -X, pan turns that about Z. Of the two solutions and the pan's 360-degree repeats, the
+	 * one inside the ranges with the smallest movement wins; when none is inside, the nearest is clamped and bClamped is set. A zero
+	 * direction gives (0, 0). The inverse of BeamDirection.
+	 */
+	MODULARSCENEBUILDER_API FVector2D SolvePanTilt(const FVector& LocalDirection, const FVector2D& PanRange, const FVector2D& TiltRange, bool& bClamped);
+
+	/**
 	 * Where a blinder hung at Spot points: AudienceThrow downstage of the stage's front edge (the lower of Area.Min.X and Spot.X, so
 	 * one hung over the audience still points further out; Spot.X when Area is not valid), Spot's own Y, AudienceEyeHeight.
 	 */
@@ -68,11 +86,14 @@ namespace StageRigFocus
 	{
 		FRotator Rotation = FRotator(0.0, 0.0, 180.0);
 		EHungAim Aim = EHungAim::Straight;
+		/** A moving head's home pan and tilt (degrees) at its stage focus; unset for every other fixture and without a deck. */
+		TOptional<FVector2D> HomePanTilt;
 	};
 
 	/**
 	 * How a fixture of Item hung at Spot over Area is turned: a fixed front or back light at its stage focus (none without a deck),
-	 * a blinder at the audience (always: the audience side is known even without a deck), anything else the plain hang.
+	 * a blinder at the audience (always: the audience side is known even without a deck), a moving head hung plain with a home pan /
+	 * tilt at its stage focus (none without a deck), anything else the plain hang.
 	 */
 	MODULARSCENEBUILDER_API FHungFocus FocusHungFixture(const UBaseItemData* Item, const FVector& Spot, const FBox& Area);
 

@@ -2,6 +2,7 @@
 
 #include "Sketch/StageSketchBuilder.h"
 
+#include "Actors/LightingFixtureActor.h"
 #include "Actors/ModularBaseActor.h"
 #include "Actors/StageArcTrussActor.h"
 #include "Actors/StageDeckActor.h"
@@ -32,6 +33,22 @@ namespace StageSketchBuilder
 				}
 			}
 			Placed.Reset();
+		}
+
+		/** Spawns Item at Transform; a moving head with a planned home pan / tilt gets it before play, so it shows that aim at once. */
+		AModularBaseActor* SpawnFixture(USpawnSystemComponent& Spawner, UBaseItemData* Item, const FTransform& Transform, const TOptional<FVector2D>& HomePanTilt)
+		{
+			if (!HomePanTilt.IsSet())
+			{
+				return Spawner.SpawnItem(Item, Transform);
+			}
+			return Spawner.SpawnConfiguredItem(Item, Transform, [&HomePanTilt](AModularBaseActor& Actor)
+			{
+				if (ALightingFixtureActor* Light = Cast<ALightingFixtureActor>(&Actor))
+				{
+					Light->PrepareHomePanTilt(*HomePanTilt);
+				}
+			});
 		}
 
 		FStageEconomyResultInfo MissingItem(const FText& What)
@@ -159,7 +176,7 @@ namespace StageSketchBuilder
 		for (int32 Index = 0; bOk && Index < Plan.Fixtures.Num(); ++Index)
 		{
 			const FStageSketchFixturePlan& Fixture = Plan.Fixtures[Index];
-			bOk = Place(*FixtureItem, 1, [&]() { return Spawner.SpawnItem(FixtureItem, Fixture.Transform); });
+			bOk = Place(*FixtureItem, 1, [&]() { return SpawnFixture(Spawner, FixtureItem, Fixture.Transform, Fixture.HomePanTilt); });
 			Outcome.FixtureCount += bOk ? 1 : 0;
 		}
 		for (int32 Index = 0; bOk && Index < Plan.Items.Num(); ++Index)
@@ -172,7 +189,7 @@ namespace StageSketchBuilder
 				bOk = false;
 				break;
 			}
-			bOk = Place(*Item, 1, [&]() { return Spawner.SpawnItem(Item, Entry.Transform); });
+			bOk = Place(*Item, 1, [&]() { return SpawnFixture(Spawner, Item, Entry.Transform, Entry.HomePanTilt); });
 			Outcome.ItemCount += bOk ? 1 : 0;
 		}
 

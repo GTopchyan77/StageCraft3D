@@ -203,7 +203,9 @@ namespace StageSketchGenerator
 					}
 				}
 				const FVector Location(Mount.X, Mount.Y, Rules.TrussHeight);
-				Planned.Transform = FTransform(StageRigFocus::HungRotation(Rules.FixtureItem, Location, Area), Location);
+				const StageRigFocus::FHungFocus Focus = StageRigFocus::FocusHungFixture(Rules.FixtureItem, Location, Area);
+				Planned.Transform = FTransform(Focus.Rotation, Location);
+				Planned.HomePanTilt = Focus.HomePanTilt;
 			}
 			else
 			{

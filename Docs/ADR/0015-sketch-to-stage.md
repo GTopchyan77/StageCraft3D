@@ -1,6 +1,6 @@
 # ADR 0015: Sketch to Stage (2D drawing window and 3D generation)
 
-- **Status:** accepted. See STATE.md #42; amended in §5 (STATE.md #113: saved with the scene) and §6 (STATE.md #121: hung fixed lights focused on the stage; #123: decks already on the stage; #125: Build from Photo).
+- **Status:** accepted. See STATE.md #42; amended in §5 (STATE.md #113: saved with the scene) and §6 (STATE.md #121: hung fixed lights focused on the stage; #123: decks already on the stage; #125: Build from Photo; #127: moving heads' home aim).
 - **Related:**
   - ADR 0005 §2 and ADR 0007 §4 (spans and drawn paths: the truss lines become `AStageSpanActor` paths).
   - ADR 0003 and ADR 0004 §3.3 (undo history, `FStageBatchCommand`), ADR 0010 (rules decide undo).
@@ -178,6 +178,31 @@ Rollback: stop writing `"sketch"` (and the session binding); v13 files still loa
 - **Measured before:** the new `StageCraft.Vision.HungFocus` against the old `StageVisionBom::MakeBuildInput` failed only its three aim checks: a flown LED par on the photo's front run, a flown blinder on its back run, and a par over an already built deck all hung with the plain roll 180. Placement and the straight moving heads already passed.
 - **Decision:** `MakeBuildInput` takes `StageArea` (the decks already on the stage, default none), joins it with the photo's own deck box (the whole stage at the deck height) and turns each flown light with `StageRigFocus::HungRotation` per spot, so pars, profiles and fresnels focus on the performers, blinders face the audience (STATE.md #124) and the rest hang straight, as in the Sketch window and the assistant. `UStageVisionBomSubsystem::MakeBuildPlan` passes `UStageSessionSubsystem::GetPerformanceArea()`. It stays pure: the area is a value.
 - **Verified:** `Vision.HungFocus` (pure: par beam (350, 0, −330) onto the photo deck's centre, blinder (−1750, 0, −430) towards the audience, moving heads straight, a photo without a deck over a built stage focused, nothing anywhere straight) and the world test `Vision.HungFocusOnStage` (through the subsystem: a truss-and-pars bill hangs straight on an empty stage, then focused once a real deck is placed). Two mutations caught (the subsystem passing no area; the pure function ignoring `StageArea`). No `-game` run: Build from Photo needs the online vision model.
+
+**Moving heads hung with a home aim (STATE.md #127, 2026-11-27):**
+- **Measured before** (`-game` `Home127Before`, Concert): "hang 2 moving heads on the front truss" placed fixtures 10 and 11 at Pan 0 / Tilt 0, beams straight down onto the deck's front edge under the truss, while pars on the same truss were focused on the performers. The Sketch window and Build from Photo did the same.
+- **Decision:**
+  - A moving head (`StageRigFocus::IsHomedAtStage`: a fixture with pan and tilt) keeps the plain hang: its body is clamped square to the truss.
+  - Its **home pan / tilt** points the beam from the pivots (`PanPivotOffset + TiltPivotOffset`) at the same focus point as a par hung there (`FindFocusPoint`). The value is solved within the fixture's ranges, using the nearest reachable aim when the focus is out of reach. That is how a programmer sets a rig's home position, and a cue or the programmer still moves the head from there.
+  - `FHungFocus::HomePanTilt` carries it. It is unset without a deck and for every other fixture.
+  - The plans carry it too: `FStageSketchFixturePlan` / `FStageSketchItemPlan::HomePanTilt` and `FStageVisionBomPlacement::HomePanTilt`.
+  - `StageSketchBuilder` gives it to the deferred fixture before play (`ALightingFixtureActor::PrepareHomePanTilt`, which `PrepareImportedPatch` now uses as well). The fixture shows it at once, keeps it as its home look (`HomeAttributes`, saved with the scene), and undo / redo restore it.
+  - The assistant's reply says "focused on the stage" for them as for pars.
+  - `SolvePanTilt` / `BeamDirection` moved from `StageMvrImport` into `StageRigFocus`, so MVR focus points and hung moving heads use one solver (ADR 0034 §6).
+- **Alternatives rejected:**
+  - Tilting the body like a par: a moving head is clamped square, and its beam is aimed with pan / tilt.
+  - Aiming at the audience or leaving the plain 0 / 0: the performers are what a home position lights.
+  - Setting only the home look: the output would stay at 0 / 0 until the next cue.
+- **Not done:** the Concert starter stage's own Beams keep their saved 0 / 0. Fixtures already placed are not re-aimed.
+- **Verified (#127):**
+- **`Sketch.HungFocus`:** moving heads still hang straight and now get a home aim: front Pan 0 / Tilt −45.36, back Pan 0 / Tilt 56.64. Over a built stage they are aimed the same way; without a deck, and for pars, there is none.
+- **Test `StageCraft.Sketch.MovingHeadHome` (world):**
+  - a real `ALightingFixtureActor` placed through the builder hangs plain;
+  - its output and home look are Pan 0 / Tilt −30.83, and its beam lands on the deck's centre 150 cm above the top;
+  - the same holds after undo and redo.
+- **`Vision.HungFocus`:** a flown moving head is aimed at the photo deck by its home pan / tilt.
+- **Mutations:** three caught. The old rule (no home aim) fails 7 aim checks across the three tests. A builder ignoring the plan's aim fails 6 world checks. Setting only the home look and not the output fails 4.
+- **`-game` `Home127After`** (Concert): the same request placed fixtures 10 and 11 at Pan 0 / Tilt −45.43 with the reply "focused on the stage". Save, New from Template, then Load brought both back at the same values.
 
 **Verified:**
 - **Test `StageCraft.Sketch.HungFocus`:**

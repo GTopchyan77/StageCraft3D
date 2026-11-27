@@ -10,12 +10,14 @@
 
 #include "Actors/ModularBaseActor.h"
 #include "Algo/AllOf.h"
+#include "Algo/NoneOf.h"
 #include "Data/BaseItemData.h"
 #include "Data/LightingFixtureData.h"
 #include "Data/StageDeckData.h"
 #include "Data/StageSpanData.h"
 #include "Misc/AutomationTest.h"
 #include "Placement/StageDeckMath.h"
+#include "Placement/StageRigFocus.h"
 #include "Sketch/StageSketchGenerator.h"
 #include "Sketch/StageSketchMath.h"
 #include "UObject/Package.h"
@@ -445,7 +447,30 @@ bool FStageSketchHungFocusTest::RunTest(const FString& Parameters)
 			return Fixture.Mount == EStageSketchFixtureMount::Truss && Beam(Fixture).Equals(FVector(0.0, 0.0, -1.0), 1.e-6);
 		});
 	};
-	TestTrue(TEXT("Moving heads hang straight (pan / tilt aims them)"), HangsStraight(Plan(Mover, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker })));
+	// Moving heads hang straight, and their home pan / tilt aims the beam at the performers (STATE.md #127): from the pivots (35 cm
+	// below the clamp when hung) at the deck's depth centre, the fixture's own Y, a face above the deck.
+	const auto AimedAt = [](const FStageSketchFixturePlan& Fixture, const FVector& Focus)
+	{
+		const FVector Pivot = Fixture.Transform.GetLocation() - FVector(0.0, 0.0, 35.0);
+		return Fixture.HomePanTilt.IsSet() && Fixture.Transform.GetRotation().RotateVector(StageRigFocus::BeamDirection(Fixture.HomePanTilt->X, Fixture.HomePanTilt->Y))
+			.Equals((Focus - Pivot).GetSafeNormal(), 1.e-4);
+	};
+	const FStageSketchBuildPlan Movers = Plan(Mover, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker });
+	TestTrue(TEXT("Moving heads hang straight (pan / tilt aims them)"), HangsStraight(Movers));
+	if (Movers.Fixtures.Num() == 2)
+	{
+		AddInfo(FString::Printf(TEXT("Home aims: front %s, back %s."), Movers.Fixtures[0].HomePanTilt.IsSet() ? *Movers.Fixtures[0].HomePanTilt->ToString() : TEXT("none"),
+			Movers.Fixtures[1].HomePanTilt.IsSet() ? *Movers.Fixtures[1].HomePanTilt->ToString() : TEXT("none")));
+		TestTrue(TEXT("Front moving head: home aim on the performers"), AimedAt(Movers.Fixtures[0], FVector(-200.0, -200.0, 270.0)));
+		TestTrue(TEXT("... tilted upstage about 45 degrees, no pan"), Movers.Fixtures[0].HomePanTilt.IsSet()
+			&& FMath::IsNearlyEqual(Movers.Fixtures[0].HomePanTilt->X, 0.0, 1.e-3) && FMath::IsNearlyEqual(Movers.Fixtures[0].HomePanTilt->Y, -45.36, 0.01));
+		TestTrue(TEXT("Back moving head: home aim on the same performers"), AimedAt(Movers.Fixtures[1], FVector(-200.0, 200.0, 270.0)));
+		TestTrue(TEXT("... tilted downstage about 57 degrees, no pan"), Movers.Fixtures[1].HomePanTilt.IsSet()
+			&& FMath::IsNearlyEqual(Movers.Fixtures[1].HomePanTilt->X, 0.0, 1.e-3) && FMath::IsNearlyEqual(Movers.Fixtures[1].HomePanTilt->Y, 56.64, 0.01));
+	}
+	TestTrue(TEXT("Moving heads with no deck anywhere: no home aim"), Algo::NoneOf(Plan(Mover, { FrontTruss, BackTruss, FrontMarker, BackMarker }).Fixtures,
+		[](const FStageSketchFixturePlan& Fixture) { return Fixture.HomePanTilt.IsSet(); }));
+	TestTrue(TEXT("Pars get no home aim (the body is turned)"), Algo::NoneOf(Pars.Fixtures, [](const FStageSketchFixturePlan& Fixture) { return Fixture.HomePanTilt.IsSet(); }));
 	// Blinders face the audience (STATE.md #124): AudienceThrow downstage of the deck's front edge (X -1000), at standing eye height.
 	const FStageSketchBuildPlan Blinders = Plan(Blinder, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker });
 	if (TestEqual(TEXT("Blinders: two hung"), Blinders.Fixtures.Num(), 2))
@@ -471,7 +496,9 @@ bool FStageSketchHungFocusTest::RunTest(const FString& Parameters)
 	const FStageSketchBuildPlan Extended = Plan(Par, { Deck, FrontTruss, FrontMarker }, FBox(FVector(600.0, -800.0, 120.0), FVector(1400.0, 800.0, 120.0)));
 	TestTrue(TEXT("Drawn and built decks together: focused at their joint centre"), Extended.Fixtures.Num() == 1
 		&& Beam(Extended.Fixtures[0]).Equals(FVector(800.0, 0.0, -430.0).GetSafeNormal(), 1.e-4));
-	TestTrue(TEXT("Moving heads over the built stage still hang straight"), HangsStraight(Plan(Mover, { FrontTruss, BackTruss, FrontMarker, BackMarker }, Built)));
+	const FStageSketchBuildPlan MoversOverStage = Plan(Mover, { FrontTruss, BackTruss, FrontMarker, BackMarker }, Built);
+	TestTrue(TEXT("Moving heads over the built stage still hang straight"), HangsStraight(MoversOverStage));
+	TestTrue(TEXT("... aimed at it by their home pan / tilt"), MoversOverStage.Fixtures.Num() == 2 && AimedAt(MoversOverStage.Fixtures[0], FVector(-200.0, -200.0, 270.0)));
 	return true;
 }
 

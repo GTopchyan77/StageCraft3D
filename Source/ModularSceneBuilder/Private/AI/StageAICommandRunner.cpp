@@ -295,6 +295,7 @@ namespace StageAICommandRunner
 					FStageSketchFixturePlan& Planned = Plan.Fixtures.AddDefaulted_GetRef();
 					const StageRigFocus::FHungFocus Focus = StageRigFocus::FocusHungFixture(Item, Transform.GetLocation(), Area);
 					Planned.Transform = FTransform(Focus.Rotation, Transform.GetLocation());
+					Planned.HomePanTilt = Focus.HomePanTilt;
 					Planned.Mount = EStageSketchFixtureMount::Truss;
 					Aim = Focus.Aim == StageRigFocus::EHungAim::Straight ? Aim : Focus.Aim;
 				}

@@ -188,6 +188,8 @@ struct FStageSketchFixturePlan
 	int32 StrokeIndex = INDEX_NONE;
 	FTransform Transform = FTransform::Identity;
 	EStageSketchFixtureMount Mount = EStageSketchFixtureMount::Floor;
+	/** A hung moving head's home pan and tilt in degrees (StageRigFocus::FocusHungFixture, STATE.md #127); unset: the fixture's own. */
+	TOptional<FVector2D> HomePanTilt;
 };
 
 /** Any catalog item placed as it is at a transform (props, people, set pieces; STATE.md #76): the starter stages and scripts. */
@@ -195,6 +197,8 @@ struct FStageSketchItemPlan
 {
 	TWeakObjectPtr<class UBaseItemData> Item;
 	FTransform Transform = FTransform::Identity;
+	/** As FStageSketchFixturePlan::HomePanTilt, for a moving head in the list (Build from Photo); ignored for other items. */
+	TOptional<FVector2D> HomePanTilt;
 };
 
 /** Stairs to build (the AI assistant's build_shape, Docs/ADR/0018 §5.2); the actor sanitizes the sizes against its item. */

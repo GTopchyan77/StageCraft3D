@@ -52,6 +52,13 @@ public:
 	 */
 	void PrepareImportedPatch(int32 InFixtureId, const FStageDMXPatch& InPatch, const TOptional<FVector2D>& PanTilt);
 
+	/**
+	 * The pan and tilt (degrees) of the home look a placement gives this fixture (MVR import, a moving head hung at its stage
+	 * focus, STATE.md #127), also as its output, so it shows that aim until a cue or the programmer moves it. Only valid on a
+	 * deferred actor before BeginPlay (SpawnConfiguredItem's Configure): applying the item data then clamps both to the ranges.
+	 */
+	void PrepareHomePanTilt(const FVector2D& PanTilt);
+
 	UFUNCTION(BlueprintPure, Category = "StageCraft|Fixture")
 	class ULightingFixtureData* GetFixtureData() const;
 

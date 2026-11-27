@@ -303,12 +303,21 @@ void ALightingFixtureActor::PrepareImportedPatch(int32 InFixtureId, const FStage
 	Patch = InPatch;
 	if (PanTilt.IsSet())
 	{
-		// The output and the home look agree, so the mix keeps the aim until a cue or the programmer moves the fixture.
-		Attributes.Add(StageCraftTags::Attribute_Pan, float(PanTilt->X));
-		Attributes.Add(StageCraftTags::Attribute_Tilt, float(PanTilt->Y));
-		HomeAttributes.Add(StageCraftTags::Attribute_Pan, float(PanTilt->X));
-		HomeAttributes.Add(StageCraftTags::Attribute_Tilt, float(PanTilt->Y));
+		PrepareHomePanTilt(*PanTilt);
 	}
+}
+
+void ALightingFixtureActor::PrepareHomePanTilt(const FVector2D& PanTilt)
+{
+	if (!ensureMsgf(!HasActorBegunPlay(), TEXT("%s: PrepareHomePanTilt is only valid before BeginPlay."), *GetName()))
+	{
+		return;
+	}
+	// The output and the home look agree, so the mix keeps the aim until a cue or the programmer moves the fixture.
+	Attributes.Add(StageCraftTags::Attribute_Pan, float(PanTilt.X));
+	Attributes.Add(StageCraftTags::Attribute_Tilt, float(PanTilt.Y));
+	HomeAttributes.Add(StageCraftTags::Attribute_Pan, float(PanTilt.X));
+	HomeAttributes.Add(StageCraftTags::Attribute_Tilt, float(PanTilt.Y));
 }
 
 void ALightingFixtureActor::BeginPlay()

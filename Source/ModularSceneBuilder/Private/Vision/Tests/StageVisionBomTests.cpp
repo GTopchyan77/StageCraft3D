@@ -25,6 +25,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Placement/StageRigFocus.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Sketch/StageSketchBuilder.h"
@@ -579,6 +580,14 @@ bool FStageVisionBomHungFocusTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Blinder hangs on the back run"), Input.Items[2].Transform.GetLocation().Equals(FVector(350.0, -200.0, 600.0)));
 	TestTrue(TEXT("... facing the audience, 10 m beyond the deck's front edge"), Beam(Input.Items[2]).Equals(FVector(-1750.0, 0.0, -430.0).GetSafeNormal(), 1.e-4));
 	TestTrue(TEXT("Moving heads hang straight"), Beam(Input.Items[4]).Equals(FVector(0.0, 0.0, -1.0), 1.e-6) && Beam(Input.Items[5]).Equals(FVector(0.0, 0.0, -1.0), 1.e-6));
+	// ... and their home pan / tilt points the beam from the pivots (35 cm below the clamp) at the deck's centre, a face above it
+	// (STATE.md #127).
+	const FStageVisionBomPlacement& Mover = Input.Items[4];
+	const FVector MoverPivot = Mover.Transform.GetLocation() - FVector(0.0, 0.0, 35.0);
+	TestTrue(TEXT("... aimed at the performers by their home pan / tilt"), Mover.HomePanTilt.IsSet()
+		&& Mover.Transform.GetRotation().RotateVector(StageRigFocus::BeamDirection(Mover.HomePanTilt->X, Mover.HomePanTilt->Y))
+			.Equals((FVector(0.0, Mover.Transform.GetLocation().Y, 270.0) - MoverPivot).GetSafeNormal(), 1.e-4));
+	TestTrue(TEXT("Pars and blinders get no home aim"), !Input.Items[0].HomePanTilt.IsSet() && !Input.Items[2].HomePanTilt.IsSet());
 
 	// A photo of truss and lights only, built over a stage that has its decks already.
 	const FBox Built(FVector(-400.0, -600.0, 120.0), FVector(400.0, 600.0, 120.0));

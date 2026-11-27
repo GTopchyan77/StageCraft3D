@@ -896,7 +896,15 @@ namespace StageVisionBom
 				const int32 Column = Index % PerRow;
 				const double Y = InRow == 1 ? (MinY + MaxY) * 0.5 : MinY + (MaxY - MinY) * double(Column) / double(InRow - 1);
 				const FVector Location(X + Row * RowStep, Y, Z);
-				Input.Items.Add({ Item, FTransform(bHung ? StageRigFocus::HungRotation(Item, Location, Area) : Rotation, Location) });
+				FStageVisionBomPlacement& Placed = Input.Items.AddDefaulted_GetRef();
+				Placed.Item = Item;
+				Placed.Transform = FTransform(Rotation, Location);
+				if (bHung)
+				{
+					const StageRigFocus::FHungFocus Focus = StageRigFocus::FocusHungFixture(Item, Location, Area);
+					Placed.Transform.SetRotation(Focus.Rotation.Quaternion());
+					Placed.HomePanTilt = Focus.HomePanTilt;
+				}
 			}
 		}
 		if (Skipped > 0)

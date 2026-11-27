@@ -40,6 +40,7 @@
 #include "Mvr/StageMvrParser.h"
 #include "Mvr/StageMvrPlacement.h"
 #include "Mvr/StageMvrStageReader.h"
+#include "Placement/StageRigFocus.h"
 #include "Subsystems/StageSessionSubsystem.h"
 #include "Tests/StageTestGameInstance.h"
 #include "UObject/Package.h"
@@ -360,6 +361,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStageMvrAimTest, "StageCraft.Mvr.Aim", StageMv
 bool FStageMvrAimTest::RunTest(const FString& Parameters)
 {
 	using namespace StageMvrImport;
+	using StageRigFocus::BeamDirection;
+	using StageRigFocus::SolvePanTilt;
 
 	// The pivots' own maths: at rest the beam leaves along +Z.
 	TestTrue(TEXT("At rest the beam points up the fixture's +Z"), BeamDirection(0, 0).Equals(FVector::UpVector, 1e-9));
@@ -456,7 +459,7 @@ bool FStageMvrPlanTest::RunTest(const FString& Parameters)
 	if (TestTrue(TEXT("A aims at its focus point"), A->PanTilt.IsSet()) && Plan.AimedFixtures == 1)
 	{
 		const FVector Focus(200, -100, 0);
-		const FVector Beam = A->Transform.TransformVectorNoScale(StageMvrImport::BeamDirection(A->PanTilt->X, A->PanTilt->Y));
+		const FVector Beam = A->Transform.TransformVectorNoScale(StageRigFocus::BeamDirection(A->PanTilt->X, A->PanTilt->Y));
 		TestTrue(*FString::Printf(TEXT("...exactly (beam %s)"), *Beam.ToString()), Beam.Equals((Focus - A->Transform.GetLocation()).GetSafeNormal(), 1e-6));
 	}
 	TestFalse(TEXT("B has no focus"), B->PanTilt.IsSet());
@@ -771,7 +774,7 @@ namespace StageMvrImportTests
 	/** True when Fixture's beam, at its home pan and tilt, points from its pivot at the re-import plot's focus point (200, -100, 0). */
 	bool AimsAtFocus(const FTransform& Transform, const FVector2D& PanTilt)
 	{
-		const FVector Beam = Transform.TransformVectorNoScale(StageMvrImport::BeamDirection(PanTilt.X, PanTilt.Y));
+		const FVector Beam = Transform.TransformVectorNoScale(StageRigFocus::BeamDirection(PanTilt.X, PanTilt.Y));
 		return Beam.Equals((FVector(200, -100, 0) - Transform.GetLocation()).GetSafeNormal(), 1e-4);
 	}
 }

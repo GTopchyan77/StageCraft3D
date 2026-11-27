@@ -11714,10 +11714,85 @@ All times in ms.
   - present as the control: "SAVED WITH THIS STAGE", "THIS SESSION", the tooltip text.
 - **Not verified:** a person scrolling the panel by mouse; the look at other theme sizes or when the panel is floating.
 
-**Commit:** uncommitted (working tree).
+**Commit:** `c8b6d78`. STATE #125 carries `760b325`.
 
 **Known issues / follow-ups**
 - **Gevor:** talk to the assistant, save, open another stage, reopen the saved one, and ask something new. SAVED WITH THIS STAGE should sit above the old lines and THIS SESSION above the new one.
 - CLEAR or opening another scene does not ask to save when only the conversation changed (by decision, see above).
 - Moving-head home focus (pan / tilt); the Cue timeline.
+- The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #127 — Hung moving heads get a home aim on the performers (2026-11-27)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked for the next item to close thoroughly after #126. The pick is moving-head home focus (pan / tilt defaults on placement, with the body hang kept clean), the open rig follow-up since #119.
+- **Left open:** the Cue timeline, a new panel.
+- **Checked first:**
+  - #126 is committed as `c8b6d78` (recorded above).
+  - Every hanging path (the assistant's runner, the Sketch generator, Build from Photo) goes through `StageRigFocus::FocusHungFixture`. For a moving head it returned the plain hang and nothing else.
+  - A fixture already has a home look: `ALightingFixtureActor::HomeAttributes`, `SaveGame`, the bottom layer of the output mix (ADR 0025 §2). Since MVR import (ADR 0034 §6), `PrepareImportedPatch` set a home pan / tilt before play from `StageMvrImport::SolvePanTilt`.
+  - All three paths end in one `FStageSketchBuildPlan` placed by `StageSketchBuilder`.
+- **Measured before** (`-game` `Home127Before`, Concert):
+  - "hang 2 moving heads on the front truss" placed fixtures 10 and 11. `StageCraft.Show.Output` gave Pan 0.000 / Tilt 0.000, beams straight down onto the deck's front edge under the truss.
+  - The reply said only "spread along it", while pars on the same truss are focused on the stage.
+- **Change:**
+  - **`StageRigFocus`:**
+    - `IsHomedAtStage` is true for a fixture with pan and tilt.
+    - `FocusHungFixture` keeps the plain hang for it, with the body square to the truss as a mover is clamped. It sets `FHungFocus::HomePanTilt`: the beam from the pivots (`PanPivotOffset + TiltPivotOffset`, below the clamp when hung) to the same `FindFocusPoint` a par there would use, solved within the fixture's ranges (nearest reachable aim). `Aim` is `Stage`, so the reply says "focused on the stage".
+    - There is none without a deck.
+    - `SolvePanTilt` / `BeamDirection` moved here from `StageMvrImport` (one solver; the MVR plan and tests now call `StageRigFocus::`).
+  - **Plans:** `FStageSketchFixturePlan::HomePanTilt`, `FStageSketchItemPlan::HomePanTilt` and `FStageVisionBomPlacement::HomePanTilt`, filled by the generator, the runner and `StageVisionBom::MakeBuildInput`. The Vision subsystem passes it into the plan items.
+  - **Builder:** `StageSketchBuilder::Execute` spawns a fixture with a planned aim through `SpawnConfiguredItem`. `ALightingFixtureActor::PrepareHomePanTilt` (pre-play only, `ensure`d) writes it to the output and the home look; `ApplyItemData` then clamps it. `PrepareImportedPatch` now calls it.
+  - **Result:** the fixture shows the aim at once and returns to it when the programmer is cleared. It is saved with the scene and restored by undo / redo (the snapshot carries `SaveGame` state).
+
+**Files**
+- `Source/ModularSceneBuilder/Public/Placement/StageRigFocus.h`, `Private/Placement/StageRigFocus.cpp` (`IsHomedAtStage`, `BeamDirection`, `SolvePanTilt`, `FHungFocus::HomePanTilt`)
+- `Source/ModularSceneBuilder/Private/Mvr/StageMvrImportPlan.h`, `StageMvrImportPlan.cpp` (solver removed, calls `StageRigFocus::SolvePanTilt`)
+- `Source/ModularSceneBuilder/Public/Actors/LightingFixtureActor.h`, `Private/Actors/LightingFixtureActor.cpp` (`PrepareHomePanTilt`)
+- `Source/ModularSceneBuilder/Public/Sketch/StageSketchTypes.h` (`HomePanTilt` on fixture and item plans), `Private/Sketch/StageSketchBuilder.cpp` (`SpawnFixture`), `Private/Sketch/StageSketchGenerator.cpp`
+- `Source/ModularSceneBuilder/Private/AI/StageAICommandRunner.cpp`
+- `Source/ModularSceneBuilder/Public/Vision/StageVisionBom.h`, `Private/Vision/StageVisionBom.cpp`, `Private/Vision/StageVisionBomSubsystem.cpp`
+- Tests:
+  - `Private/Sketch/Tests/StageSketchTests.cpp` (`Sketch.HungFocus` +7 checks);
+  - `Private/Sketch/Tests/StageSketchWorldTests.cpp` (new `StageCraft.Sketch.MovingHeadHome`);
+  - `Private/Vision/Tests/StageVisionBomTests.cpp` (`Vision.HungFocus` +2);
+  - `Private/Mvr/Tests/StageMvrImportTests.cpp` (`StageRigFocus::` solver).
+- `Docs/ADR/0015-sketch-to-stage.md` (status, §6 "Moving heads hung with a home aim"), `Docs/ADR/0016-ai-assistant.md` (status, §8 focus line), `Docs/ADR/0034-mvr-scene-exchange-and-product-tiers.md` (solver name), `Docs/CURRENT_SYSTEMS.md` (Sketch to Stage row), `tasks/todo.md` (follow-up closed, new one), `STATE.md` (#126 commit, this entry)
+- No Blueprint, asset, map or ini file.
+
+**Verification**
+- **`StageCraft.Sketch.HungFocus`** (pure; deck X −1000..600 at 120, truss at 7 m):
+  - moving heads still hang straight;
+  - front Pan 0 / Tilt −45.36 and back Pan 0 / Tilt 56.64, each beam from its pivots onto X −200, its own Y, Z 270;
+  - aimed the same over a built stage;
+  - no aim without a deck, and none for pars.
+- **`StageCraft.Sketch.MovingHeadHome`** (world, real `ALightingFixtureActor` through the builder; 8 × 6 m deck at 80 cm, truss at X −200, 6 m):
+  - plain body hang; output and home look Pan 0 / Tilt −30.83; the beam lands on (0, 0, 230);
+  - the same after undo and redo of the placement;
+  - no aim planned without a deck.
+  - While writing it, a truss at X −300 snapped to the 2 m truss grid (−200), and the marker then stood on the deck. The test now draws on the grid.
+- **`StageCraft.Vision.HungFocus`:** a flown moving head is aimed at the photo deck by its home pan / tilt; pars and blinders get none.
+- **Mutations** (each applied alone, run, reverted; `grep MUTATION` is clean):
+  - no home aim in `FocusHungFixture` (the old behaviour) fails 7 aim checks across `Sketch.HungFocus`, `Sketch.MovingHeadHome` and `Vision.HungFocus`;
+  - the builder ignoring the planned aim fails 6 checks (output, home look, beam; placed and redone);
+  - `PrepareHomePanTilt` setting only the home look fails 4 (the output stays 0 / 0 until a cue).
+- **Suites:** `StageCraft.Mvr` 15/15 (solver moved, unchanged results), `StageCraft.Sketch` 13/13. Full `RunAutomation.ps1 -Filter StageCraft -NullRHI` 330/330, user data unchanged (181 files).
+- **`-game` `Home127After`** (Concert, same request):
+  - fixtures 10 and 11 at Pan 0.000 / Tilt −45.433, the reply "hung from the front truss, spread along it and focused on the stage";
+  - Save, New from Template, Load: both still at −45.433.
+  - The screenshot shows the reply; the beams are too small to judge at that camera distance, so the values are the evidence.
+- **Builds:** Editor Development, Game Development and Game Shipping succeeded with no warnings. The Shipping exe (12:54) was built after the last source edit.
+- **Shipping scan** (ASCII and UTF-16):
+  - absent: "MovingHeadHome", the test messages, "MUTATION", `StageCraft.Assistant.Ask`, `StageCraft.Show.Output`, the `PrepareHomePanTilt` ensure text;
+  - present as the control: "spread along it and focused on the stage", "facing the audience".
+- **Not verified:** the beam by eye in a close viewport; Build from Photo end to end (needs the online vision model); a GDTF fixture whose tilt range cannot reach the focus (the solver's clamping is covered by `Mvr.Aim`).
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **Gevor:**
+  - on the Concert stage, ask "hang 2 moving heads on the front truss" and look from the side: the heads stay square and their beams land on the performers;
+  - CLEAR the programmer; they stay there.
+- Fixtures already placed (the starter stages' own Beams) keep 0 / 0. Re-aiming on request is a follow-up.
+- The Cue timeline.
 - The Obsidian vault on S: is still unreachable, so there is no session log.

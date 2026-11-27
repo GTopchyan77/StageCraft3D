@@ -166,6 +166,8 @@ struct FStageVisionBomPlacement
 {
 	TWeakObjectPtr<class UBaseItemData> Item;
 	FTransform Transform = FTransform::Identity;
+	/** A flown moving head's home pan and tilt at its stage focus (StageRigFocus, STATE.md #127); unset for everything else. */
+	TOptional<FVector2D> HomePanTilt;
 };
 
 /** What Build in Scene makes from the bill: sketch strokes for the deck and truss (planned by the sketch generator) and items. */

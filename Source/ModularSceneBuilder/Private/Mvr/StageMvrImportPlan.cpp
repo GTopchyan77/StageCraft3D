@@ -5,6 +5,7 @@
 #include "Data/StageSpanData.h"
 #include "Misc/Crc.h"
 #include "Mvr/StageMvrParser.h"
+#include "Placement/StageRigFocus.h"
 #include "Placement/StageSpanMath.h"
 
 namespace StageMvrImport
@@ -410,55 +411,6 @@ namespace StageMvrImport
 		}
 	}
 
-	FVector BeamDirection(double Pan, double Tilt)
-	{
-		return FRotator(0.0, Pan, 0.0).RotateVector(FRotator(Tilt, 0.0, 0.0).RotateVector(FVector::UpVector));
-	}
-
-	FVector2D SolvePanTilt(const FVector& LocalDirection, const FVector2D& PanRange, const FVector2D& TiltRange, bool& bClamped)
-	{
-		bClamped = false;
-		const FVector Direction = LocalDirection.GetSafeNormal();
-		if (Direction.IsNearlyZero())
-		{
-			return FVector2D::ZeroVector;
-		}
-		// BeamDirection = (-sin T cos P, -sin T sin P, cos T).
-		const double Tilt = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Direction.Z, -1.0, 1.0)));
-		const double Pan = FVector2D(Direction.X, Direction.Y).IsNearlyZero(1e-9) ? 0.0 : FMath::RadiansToDegrees(FMath::Atan2(-Direction.Y, -Direction.X));
-
-		const auto Outside = [](double Value, const FVector2D& Range)
-		{
-			return Value < Range.X ? Range.X - Value : (Value > Range.Y ? Value - Range.Y : 0.0);
-		};
-		FVector2D Best = FVector2D::ZeroVector;
-		double BestOutside = TNumericLimits<double>::Max();
-		double BestMovement = TNumericLimits<double>::Max();
-		const double Solutions[2][2] = { { Pan, Tilt }, { Pan + 180.0, -Tilt } };
-		for (const double (&Solution)[2] : Solutions)
-		{
-			for (int32 Turn = -3; Turn <= 3; ++Turn)
-			{
-				const FVector2D Candidate(Solution[0] + 360.0 * Turn, Solution[1]);
-				const double Out = Outside(Candidate.X, PanRange) + Outside(Candidate.Y, TiltRange);
-				const double Movement = FMath::Abs(Candidate.X) + FMath::Abs(Candidate.Y);
-				if (Out < BestOutside - 1e-9 || (FMath::IsNearlyEqual(Out, BestOutside, 1e-9) && Movement < BestMovement))
-				{
-					Best = Candidate;
-					BestOutside = Out;
-					BestMovement = Movement;
-				}
-			}
-		}
-		if (BestOutside > 1e-6)
-		{
-			bClamped = true;
-			Best.X = FMath::Clamp(Best.X, PanRange.X, PanRange.Y);
-			Best.Y = FMath::Clamp(Best.Y, TiltRange.X, TiltRange.Y);
-		}
-		return Best;
-	}
-
 	FTransform FixtureTransform(const FMatrix& MvrWorld)
 	{
 		const FTransform Converted = StageMvrUnits::ToUnreal(MvrWorld);
@@ -741,7 +693,7 @@ namespace StageMvrImport
 				const FVector Pivot = Fixture.Transform.TransformPosition(AimTarget->PivotOffset);
 				const FVector Local = Fixture.Transform.InverseTransformVectorNoScale(Focus - Pivot);
 				bool bClamped = false;
-				Fixture.PanTilt = SolvePanTilt(Local, AimTarget->PanRange, AimTarget->TiltRange, bClamped);
+				Fixture.PanTilt = StageRigFocus::SolvePanTilt(Local, AimTarget->PanRange, AimTarget->TiltRange, bClamped);
 				++Plan.AimedFixtures;
 				if (bClamped)
 				{

@@ -21,7 +21,7 @@
  *    gets a half turn about X under its MVR transform. Scale is dropped.
  *  - Fixture ID: FixtureIDNumeric, else a whole-number FixtureID, when free (not used on the stage nor earlier in the file); else the
  *    next free ID, reported. Patch: the first address with break 0 (others are reported by the parser); no address = unpatched.
- *  - Focus: pan and tilt that aim the beam at the FocusPoint (SolvePanTilt), clamped to the mode's ranges and reported when clamped.
+ *  - Focus: pan and tilt that aim the beam at the FocusPoint (StageRigFocus::SolvePanTilt), clamped to the mode's ranges and reported when clamped.
  *  - Truss: one straight run along the longest horizontal side of its geometry's bounds, at the bounds' bottom, in whole sections.
  *    Without readable geometry it is skipped and reported.
  *  - Scene objects, supports, video screens and projectors are counted, not placed (v1).
@@ -198,15 +198,4 @@ namespace StageMvrImport
 
 	/** The fixture's actor transform for an MVR world matrix (mm): converted, scale dropped, turned to hang. */
 	FTransform FixtureTransform(const FMatrix& MvrWorld);
-
-	/**
-	 * Pan and tilt (degrees) that point a StageCraft fixture's beam along LocalDirection (in the fixture's actor space). The beam
-	 * at rest leaves along +Z; tilt turns it about Y towards -X, pan turns that about Z. Of the two solutions and the pan's 360-degree
-	 * repeats, the one inside the ranges with the smallest movement wins; when none is inside, the nearest is clamped and bClamped
-	 * is set. A zero direction gives (0, 0).
-	 */
-	FVector2D SolvePanTilt(const FVector& LocalDirection, const FVector2D& PanRange, const FVector2D& TiltRange, bool& bClamped);
-
-	/** The beam direction (actor space) for pan and tilt, as the fixture's pivots turn it. The inverse of SolvePanTilt. */
-	FVector BeamDirection(double Pan, double Tilt);
 }
