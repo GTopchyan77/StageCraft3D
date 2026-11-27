@@ -1,6 +1,6 @@
 # ADR 0016: AI Assistant (chat panel and natural-language commands)
 
-- **Status:** accepted. See STATE.md #43; §6 amendment (STATE.md #114: bill of materials answers); §7 amendment (STATE.md #115: export completion in the chat); §8 amendment (STATE.md #117: fixtures hung on the truss; #118 Armenian run words; #119 fixed lights focused on the stage; #122 runs named by place or number; #124 blinders face the audience; #127 moving heads' home aim); §9 amendment (STATE.md #120: the conversation saved with the scene; #126 the restored lines set apart).
+- **Status:** accepted. See STATE.md #43; §6 amendment (STATE.md #114: bill of materials answers); §7 amendment (STATE.md #115: export completion in the chat); §8 amendment (STATE.md #117: fixtures hung on the truss; #118 Armenian run words; #119 fixed lights focused on the stage; #122 runs named by place or number; #124 blinders face the audience; #127 moving heads' home aim; #129 re-aiming placed moving heads); §9 amendment (STATE.md #120: the conversation saved with the scene; #126 the restored lines set apart).
 - **Related:**
   - ADR 0015 §2.5 (sketch plans placed all or nothing, one undo step): the assistant places fixtures through the same plan and builder.
   - ADR 0011 §2.2 (cue requests), ADR 0012 / 0014 (report exports), ADR 0009 (outdoor environment).
@@ -209,6 +209,14 @@ Remove `Source/ModularSceneBuilder/*/AI/`, the panel definition and its menu ent
 - **Refusal:** "hang 20 pars on the front truss" answered "room for 4 more".
 - **Undo:** Ctrl+Z removed the last add as one step.
 - **Tests:** `StageCraft.AI.TrussHang`.
+
+**Re-aiming fixtures already on the stage (STATE.md #129).** Measured before on the Concert stage: "focus the moving heads on the stage", "aim the beams at the stage" and "point the moving lights at the performers" were answered from the knowledge (Tilt, Palettes, MVR import) and fixtures 1-5 stayed at Pan 0 / Tilt 0, straight down, as the starter stage places them. Hanging aimed new fixtures only (#127).
+- **Words:** an aim verb (focus, refocus, aim, point; Armenian ուղղիր / ուղղեք, կենտրոնացրու) with a stage word (stage, performers, band, singer, artists; Armenian բեմ-, կատարող-) is `set_fixture`'s new `FocusStage` control (wire name `focus_stage`, no value). The stage words are the aim's, never part of the target, so "point the beams at the performers" targets the beams. It combines with other controls and with every target (names, IDs, groups, "them", the selection).
+- **Where it aims:** `StageRigFocus::SolveStageAim`, the solver hanging uses (#127), from where the fixture is and how its body is turned: pivots onto the stage focus point, within its pan / tilt ranges. A moving head below the focus point tilts up (one on the floor in front of the stage). Without a deck the request is refused with what to do ("Place a deck ... first").
+- **What it writes:** the fixture's **home position**, new item parameters `Param_Fixture_HomePan` / `HomeTilt` (Inspector rows "Home Pan" / "Home Tilt" under Pan / Tilt), not the programmer. They go through `RequestParameterChange` (GameMode judged, undoable, the assistant's edit as one step), are saved with the fixture (`HomeAttributes`) and re-mix the fixture, so the output follows unless a cue or the programmer holds pan / tilt; CLEAR keeps the aim. Fixtures without pan / tilt are left as they are, and the reply names only the fixtures that changed (for every `set_fixture`).
+- **Reply:** "9 × Beam 280 (Moving Head): aimed at the stage (their home position, kept after CLEAR)." The runner's control wording used to fall through to "tilt" for any control it did not list; tilt and the stage focus are explicit now.
+- **Verified** (`Aim129After`, `Aim129Save`, `Aim129Reply`, Concert): front Beams Tilt −45.433 (what hanging them gives), back Beam +56.708; "undo" back to 0; CLEAR keeps the aim; Save, New from Template, Load keeps it; Armenian the same with an Armenian reply; "make them red" afterwards finds the same nine. Tests `StageCraft.AI.FocusStage`, `StageCraft.History.HomePosition`.
+- **Not done:** fixed lights (pars, profiles) are not turned (that is a transform edit); the audience aim for blinders already placed.
 
 ## 9. Amendment: the conversation is saved with the scene (STATE.md #120, 2026-11-26)
 

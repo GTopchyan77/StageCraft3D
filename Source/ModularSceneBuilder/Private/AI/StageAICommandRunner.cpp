@@ -1287,7 +1287,9 @@ namespace StageAICommandRunner
 			case EStageAIFixtureControl::GoboSpin:	return FText::Format(Pick(Language, LOCTEXT("CtlGoboSpin", "gobo spin {0} rpm"), INVTEXT("գոբոյի պտույտ {0} պտ/ր")), Value);
 			case EStageAIFixtureControl::Strobe:	return FText::Format(Pick(Language, LOCTEXT("CtlStrobe", "strobe {0} Hz"), INVTEXT("ստրոբ {0} Հց")), Value);
 			case EStageAIFixtureControl::Pan:		return FText::Format(Pick(Language, LOCTEXT("CtlPan", "pan {0}°"), INVTEXT("պան {0}°")), Value);
-			default:								return FText::Format(Pick(Language, LOCTEXT("CtlTilt", "tilt {0}°"), INVTEXT("թիլթ {0}°")), Value);
+			case EStageAIFixtureControl::FocusStage:	return Pick(Language, LOCTEXT("CtlFocusStage", "aimed at the stage (their home position, kept after CLEAR)"), INVTEXT("ուղղված բեմին (հիմնական դիրքը, CLEAR-ից հետո էլ մնում է)"));
+			case EStageAIFixtureControl::Tilt:	return FText::Format(Pick(Language, LOCTEXT("CtlTilt", "tilt {0}°"), INVTEXT("թիլթ {0}°")), Value);
+			default:								return FText::GetEmpty();
 			}
 		}
 
@@ -1314,7 +1316,7 @@ namespace StageAICommandRunner
 		 * ordinary RequestParameterChange, so the rules (locks, entitlements) judge each one as they judge an inspector edit.
 		 */
 		TArray<TPair<FGameplayTag, FStageParameterValue>> GetSettingWrites(const ALightingFixtureActor& Fixture, const ULightingFixtureData& Data,
-			const FStageAIFixtureSetting& Setting, int32 GelIndex)
+			const FStageAIFixtureSetting& Setting, int32 GelIndex, const FBox& StageArea)
 		{
 			TArray<TPair<FGameplayTag, FStageParameterValue>> Writes;
 			const auto Float = [&Writes, &Data](const FGameplayTag& Attribute, double Value)
@@ -1384,6 +1386,14 @@ namespace StageAICommandRunner
 					Writes.Emplace(StageCraftTags::Param_Fixture_Gel, FStageParameterValue::MakeEnum(GelIndex + 1));
 				}
 				break;
+			case EStageAIFixtureControl::FocusStage:
+				// The home look, not the programmer: the aim stays when the programmer is cleared, as a hung fixture's does (STATE.md #127).
+				if (const TOptional<FVector2D> Aim = StageRigFocus::SolveStageAim(Data, Fixture.GetActorLocation(), Fixture.GetActorQuat(), StageArea))
+				{
+					Writes.Emplace(StageCraftTags::Param_Fixture_HomePan, FStageParameterValue::MakeFloat(Aim->X));
+					Writes.Emplace(StageCraftTags::Param_Fixture_HomeTilt, FStageParameterValue::MakeFloat(Aim->Y));
+				}
+				break;
 			default:
 				break;
 			}
@@ -1420,21 +1430,40 @@ namespace StageAICommandRunner
 				}
 			}
 
+			// The stage focus needs a deck to aim at; without one it is an answer, not "cannot do that".
+			FBox StageArea(ForceInit);
+			if (Command.FixtureSettings.ContainsByPredicate([](const FStageAIFixtureSetting& Setting) { return Setting.Control == EStageAIFixtureControl::FocusStage; }))
+			{
+				const UStageSessionSubsystem* Session = UWorld::GetSubsystem<UStageSessionSubsystem>(Controller.GetWorld());
+				StageArea = Session ? Session->GetPerformanceArea() : FBox(ForceInit);
+				if (!StageArea.IsValid)
+				{
+					return Refused(Pick(Language, LOCTEXT("NoStageToFocus", "There is no stage deck to aim at. Place a deck (or draw one in the Sketch window) first."),
+						INVTEXT("Ուղղելու համար բեմահարթակ չկա։ Նախ տեղադրեք հարթակ (կամ գծեք այն Sketch պատուհանում)։")));
+				}
+			}
+
 			// One continuous edit, as one inspector drag: the requests are judged one by one but belong together.
 			const bool bOwnsTransaction = Controller.BeginEditTransaction();
 			TArray<FText> Applied;
 			TArray<FText> Missing;
 			TArray<FStageEconomyResultInfo> Refusals;
+			// The reply names what changed: "focus the lights on the stage" aims the moving heads and leaves the pars, which cannot pan.
+			TArray<ALightingFixtureActor*> ChangedFixtures;
 			for (const FStageAIFixtureSetting& Setting : Command.FixtureSettings)
 			{
 				int32 Changed = 0;
 				for (ALightingFixtureActor* Fixture : Fixtures)
 				{
-					for (const TPair<FGameplayTag, FStageParameterValue>& Write : GetSettingWrites(*Fixture, *Fixture->GetFixtureData(), Setting, GelIndex))
+					for (const TPair<FGameplayTag, FStageParameterValue>& Write : GetSettingWrites(*Fixture, *Fixture->GetFixtureData(), Setting, GelIndex, StageArea))
 					{
 						FStageEconomyResultInfo Result;
 						Refusals.Append(Controller.RunCapturingRejections([&]() { Result = Controller.RequestParameterChange(Fixture, Write.Key, Write.Value); }));
 						Changed += Result.IsSuccess() ? 1 : 0;
+						if (Result.IsSuccess())
+						{
+							ChangedFixtures.AddUnique(Fixture);
+						}
 					}
 				}
 				(Changed > 0 ? Applied : Missing).Add(DescribeControl(Setting, Language));
@@ -1451,7 +1480,7 @@ namespace StageAICommandRunner
 					DescribeItems(TArray<AModularBaseActor*>(Fixtures)), FText::Join(Separator, Missing))));
 			}
 			const FText Summary = FText::Format(Pick(Language, LOCTEXT("FixturesSet", "{0}: {1}."), INVTEXT("{0}՝ {1}։")),
-				DescribeItems(TArray<AModularBaseActor*>(Fixtures)), FText::Join(Separator, Applied));
+				DescribeItems(TArray<AModularBaseActor*>(ChangedFixtures)), FText::Join(Separator, Applied));
 			return WithFixtures(Done(Missing.IsEmpty() ? Summary : FText::Format(Pick(Language, LOCTEXT("FixturesSetPartly", "{0} Not available on them: {1}."),
 				INVTEXT("{0} Դրանք չունեն՝ {1}։")), Summary, FText::Join(Separator, Missing))), Fixtures);
 		}

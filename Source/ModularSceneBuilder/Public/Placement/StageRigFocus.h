@@ -97,6 +97,14 @@ namespace StageRigFocus
 	 */
 	MODULARSCENEBUILDER_API FHungFocus FocusHungFixture(const UBaseItemData* Item, const FVector& Spot, const FBox& Area);
 
+	/**
+	 * Pan and tilt (degrees) that turn the beam of a fixture of Item standing at Location with body Rotation from its pivots onto Area's focus
+	 * point (FindFocusPoint's point, from below too: a moving head on the floor tilts up), within its ranges: the nearest reachable aim
+	 * when the point is out of reach. Unset for a fixture without pan and tilt (or not a fixture), with no deck (an empty Area) and
+	 * at the point itself. Hanging (FocusHungFixture) and re-aiming a placed fixture both use it.
+	 */
+	MODULARSCENEBUILDER_API TOptional<FVector2D> SolveStageAim(const UBaseItemData& Item, const FVector& Location, const FQuat& Rotation, const FBox& Area);
+
 	/** FocusHungFixture's rotation. */
 	MODULARSCENEBUILDER_API FRotator HungRotation(const UBaseItemData* Item, const FVector& Spot, const FBox& Area);
 }

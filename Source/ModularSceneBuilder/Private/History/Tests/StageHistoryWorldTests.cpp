@@ -14,6 +14,8 @@
 #include "Components/SelectionComponent.h"
 #include "Data/BaseItemData.h"
 #include "Components/SpawnSystemComponent.h"
+#include "Data/LightingFixtureData.h"
+#include "Data/StageParameterTypes.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Environment/StageEnvironmentSubsystem.h"
@@ -33,6 +35,7 @@
 #include "Scene/StageSceneStore.h"
 #include "Subsystems/ShowControlSubsystem.h"
 #include "Subsystems/StageSessionSubsystem.h"
+#include "Subsystems/StageProgrammerSubsystem.h"
 
 #include <limits>
 
@@ -744,6 +747,109 @@ bool FStageHistoryItemParametersTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("... both shown again"), !Box->IsHiddenOnStage() && !Other->IsHiddenOnStage());
 	TestEqual(TEXT("Redo hide"), Str(Stage.EditHistory->Redo()), Str(EStageCommandResult::Succeeded));
 	TestTrue(TEXT("... both hidden again"), Box->IsHiddenOnStage() && Other->IsHiddenOnStage());
+	return true;
+}
+
+// A fixture's home position as item parameters (STATE.md #129): Home Pan / Home Tilt read and write the home look (the output mix's
+// bottom layer, ADR 0025 §2), so the output follows unless the programmer holds pan / tilt; the GameMode judges them like any
+// parameter; one recorded change undoes and redoes; a fixture without pan / tilt and a NaN are refused; values clamp to the range.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStageHistoryHomePositionTest, "StageCraft.History.HomePosition", StageHistoryWorldTests::Flags)
+
+bool FStageHistoryHomePositionTest::RunTest(const FString& Parameters)
+{
+	using namespace StageHistoryWorldTests;
+	FScopedStage Stage;
+	UShowControlSubsystem* Show = UWorld::GetSubsystem<UShowControlSubsystem>(Stage.World);
+	UStageProgrammerSubsystem* Programmer = UWorld::GetSubsystem<UStageProgrammerSubsystem>(Stage.World);
+	const auto SpawnFixture = [&Stage](bool bPanTilt)
+	{
+		ULightingFixtureData* Data = NewObject<ULightingFixtureData>(GetTransientPackage());
+		Data->FixtureKind = bPanTilt ? EStageFixtureKind::MovingHeadBeam : EStageFixtureKind::LEDPar;
+		Data->bHasPanTilt = bPanTilt;
+		ALightingFixtureActor* Fixture = Stage.World->SpawnActorDeferred<ALightingFixtureActor>(ALightingFixtureActor::StaticClass(), FTransform::Identity);
+		Fixture->InitializeFromItemData(Data);
+		Fixture->FinishSpawning(FTransform::Identity);
+		return Fixture;
+	};
+	ALightingFixtureActor* Mover = SpawnFixture(true);
+	ALightingFixtureActor* Par = SpawnFixture(false);
+	if (!TestNotNull(TEXT("Show"), Show) || !TestNotNull(TEXT("Programmer"), Programmer) || !TestNotNull(TEXT("Mover"), Mover) || !TestNotNull(TEXT("Par"), Par))
+	{
+		return false;
+	}
+	const FGameplayTag Pan = StageCraftTags::Attribute_Pan;
+	const FGameplayTag Tilt = StageCraftTags::Attribute_Tilt;
+	const FGameplayTag HomePan = StageCraftTags::Param_Fixture_HomePan;
+	const FGameplayTag HomeTilt = StageCraftTags::Param_Fixture_HomeTilt;
+	const auto Read = [](ALightingFixtureActor* Fixture, const FGameplayTag& Parameter, float& OutValue)
+	{
+		FStageParameterValue Value;
+		const bool bRead = IStageParameterInterface::Execute_GetParameterValue(Fixture, Parameter, Value);
+		OutValue = static_cast<float>(Value.Float);
+		return bRead;
+	};
+	// What the controller does for a parameter: ask the GameMode, write, record the value before.
+	const auto Edit = [this, &Stage](ALightingFixtureActor* Fixture, const FGameplayTag& Parameter, float Value)
+	{
+		const FStageParameterValue NewValue = FStageParameterValue::MakeFloat(Value);
+		if (!Stage.GameMode->EvaluateParameterChange(Stage.Player, Fixture, Parameter, NewValue).IsSuccess())
+		{
+			return false;
+		}
+		FStageParameterValue Before;
+		IStageParameterInterface::Execute_GetParameterValue(Fixture, Parameter, Before);
+		if (!IStageParameterInterface::Execute_SetParameterValue(Fixture, Parameter, NewValue))
+		{
+			return false;
+		}
+		Stage.EditHistory->RecordParameterChange(Fixture, Parameter, FText::FromString(Parameter.ToString()), Before);
+		return true;
+	};
+
+	float Value = 0.f;
+	TestTrue(TEXT("A moving head has a Home Pan"), Read(Mover, HomePan, Value));
+	TestEqual(TEXT("... at its home look's 0"), Value, 0.f);
+	TestFalse(TEXT("A par has no Home Pan"), Read(Par, HomePan, Value));
+	bool bListed = false;
+	for (const FStageParameterSection& Section : IStageParameterInterface::Execute_GetParameterSections(Mover))
+	{
+		bListed |= Section.Parameters.ContainsByPredicate([&HomeTilt](const FStageParameterDescriptor& Row) { return Row.Id == HomeTilt; });
+	}
+	TestTrue(TEXT("The inspector lists Home Tilt"), bListed);
+
+	// A home aim moves the fixture: the output follows the home look.
+	TestTrue(TEXT("Home Pan 30 is accepted"), Edit(Mover, HomePan, 30.f));
+	TestTrue(TEXT("Home Tilt -45 is accepted"), Edit(Mover, HomeTilt, -45.f));
+	TestEqual(TEXT("The output pans"), Mover->GetAttribute(Pan), 30.f, 1e-3f);
+	TestEqual(TEXT("The output tilts"), Mover->GetAttribute(Tilt), -45.f, 1e-3f);
+	TestEqual(TEXT("The home look holds it"), Mover->GetHomeAttributes().FindRef(Tilt), -45.f, 1e-3f);
+
+	// The programmer wins while it holds pan / tilt; clearing it shows the home aim again.
+	Programmer->SetValues(Mover->GetFixtureId(), { { Tilt, 10.f } });
+	TestEqual(TEXT("A programmer tilt wins over the home tilt"), Mover->GetAttribute(Tilt), 10.f, 1e-3f);
+	TestTrue(TEXT("A home edit under it is still accepted"), Edit(Mover, HomeTilt, -50.f));
+	TestEqual(TEXT("... and the programmer still wins"), Mover->GetAttribute(Tilt), 10.f, 1e-3f);
+	Programmer->ClearAll();
+	TestEqual(TEXT("CLEAR: back on the home tilt"), Mover->GetAttribute(Tilt), -50.f, 1e-3f);
+
+	// Undo / redo of the recorded steps.
+	TestEqual(TEXT("Undo the second tilt"), Str(Stage.EditHistory->Undo()), Str(EStageCommandResult::Succeeded));
+	TestEqual(TEXT("... home tilt -45 again"), Mover->GetAttribute(Tilt), -45.f, 1e-3f);
+	Stage.EditHistory->Undo();
+	Stage.EditHistory->Undo();
+	TestEqual(TEXT("Undo both: pan home at 0"), Mover->GetAttribute(Pan), 0.f, 1e-3f);
+	TestEqual(TEXT("... tilt home at 0"), Mover->GetAttribute(Tilt), 0.f, 1e-3f);
+	TestEqual(TEXT("Redo"), Str(Stage.EditHistory->Redo()), Str(EStageCommandResult::Succeeded));
+	TestEqual(TEXT("... pan 30 again"), Mover->GetAttribute(Pan), 30.f, 1e-3f);
+
+	// Refusals and clamping.
+	TestFalse(TEXT("A par refuses a home pan"), Edit(Par, HomePan, 30.f));
+	TestFalse(TEXT("NaN is refused"), Edit(Mover, HomeTilt, std::numeric_limits<float>::quiet_NaN()));
+	float TiltMin = 0.f;
+	float TiltMax = 0.f;
+	Mover->GetFixtureData()->GetAttributeRange(Tilt, TiltMin, TiltMax);
+	TestTrue(TEXT("A tilt past the range is accepted"), Edit(Mover, HomeTilt, TiltMax + 500.f));
+	TestTrue(TEXT("... clamped to the range"), Read(Mover, HomeTilt, Value) && FMath::IsNearlyEqual(Value, TiltMax, 1e-3f));
 	return true;
 }
 

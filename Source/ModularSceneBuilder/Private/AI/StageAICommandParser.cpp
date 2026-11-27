@@ -1096,6 +1096,12 @@ namespace StageAICommandParser
 				TEXT("iris"), TEXT("cto"), TEXT("prism"), TEXT("gobo"), TEXT("strobe"), TEXT("strobing"), TEXT("pan"), TEXT("tilt"), TEXT("gel") });
 		}
 
+		/** Where "focus ... on the stage" aims: the performers' area (StageRigFocus::FindFocusPoint). */
+		bool IsStageAimWord(const FString& Word)
+		{
+			return IsOneOf(Word, { TEXT("stage"), TEXT("performers"), TEXT("performer"), TEXT("band"), TEXT("singer"), TEXT("artists"), TEXT("artist") });
+		}
+
 		bool IsControlFiller(const FString& Word)
 		{
 			return IsOneOf(Word, { TEXT("set"), TEXT("make"), TEXT("turn"), TEXT("switch"), TEXT("change"), TEXT("give"), TEXT("put"), TEXT("to"), TEXT("at"),
@@ -1350,6 +1356,17 @@ namespace StageAICommandParser
 					const TOptional<double> Number = ControlNumber(Prompt, Index, Used);
 					const double Rate = HasNear(Prompt, Index, { TEXT("fast") }) ? 20.0 : HasNear(Prompt, Index, { TEXT("slow") }) ? 3.0 : StageAICommandParser::DefaultStrobeHz;
 					Add(EStageAIFixtureControl::Strobe, Number.IsSet() ? *Number : bOff ? 0.0 : Rate);
+				}
+				else if (IsOneOf(Word, { TEXT("focus"), TEXT("refocus"), TEXT("aim"), TEXT("point") }) && Algo::AnyOf(Prompt.Words, IsStageAimWord))
+				{
+					// "focus the moving heads on the stage", "point the beams at the performers": aimed at the stage. The stage words are
+					// the aim's, never a target name ("Stage Deck" would otherwise be the thing to aim).
+					Used[Index] = true;
+					for (int32 Other = 0; Other < Prompt.Words.Num(); ++Other)
+					{
+						Used[Other] |= IsStageAimWord(Prompt.Words[Other]);
+					}
+					Add(EStageAIFixtureControl::FocusStage, {});
 				}
 				else if (Word == TEXT("pan") || Word == TEXT("tilt"))
 				{

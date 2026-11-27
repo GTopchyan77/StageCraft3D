@@ -261,6 +261,16 @@ protected:
 	TMap<FGameplayTag, float> HomeAttributes;
 
 private:
+	/** The attribute a home-position parameter (Param_Fixture_HomePan / HomeTilt) sets; invalid for any other parameter. */
+	static FGameplayTag GetHomeAttributeOf(const FGameplayTag& ParameterId);
+
+	/**
+	 * Sets one home-look value (pan or tilt, clamped to its range) for WriteParameter, the controller's validated, undoable path:
+	 * registered, the show re-mixes the fixture so the output follows unless a cue or the programmer holds it. False for a fixture
+	 * without pan and tilt or a non-finite value.
+	 */
+	bool SetHomeAttribute(const FGameplayTag& Attribute, float Value);
+
 	/**
 	 * The parts of the fixture an attribute drives. An edit or a fade frame re-applies only the parts its changed attributes
 	 * drive: moving the pivots updates every component under them, and the beam-shaping projection has eight material

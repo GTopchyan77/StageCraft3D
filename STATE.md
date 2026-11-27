@@ -11840,11 +11840,75 @@ All times in ms.
 - **Shipping string scan:** absent: "StageCraft.Workspace.Press", its "Press %s %s" log text, "CueTimeline" (test names), "played at" (test message); present as the control: "TIMELINE", "Show the cues in time", "START - END" (UTF-16).
 - **Not verified:** the TIMELINE segment and bar tooltips by mouse; a very long cue list (the rows are plain widgets, as the list's are).
 
-**Commit:** uncommitted (working tree).
+**Commit:** `0d45f1c`. STATE #127 carries `2db81a4`.
 
 **Known issues / follow-ups**
 - **Gevor:** open the Cue panel, click TIMELINE, hover a bar (tooltip), GO a chain and watch the marker move, click LIST.
 - The bars show configured times. A cue whose fixtures are already at its values finishes sooner in playback, so the Follow after it starts sooner (ADR 0026 §2.1).
 - Not done: dragging bars to edit times, a moving playhead, effect timing.
 - Still open from #127: re-aiming moving heads already placed.
+- The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #129 — Moving heads already on the stage can be aimed at it (2026-11-27)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked for the next item after #128 (timeline follow-ups or open todo items). The pick is the open follow-up from #127: "re-aim fixtures already placed (the starter stages' own Beams keep 0 / 0) when asked". Hanging aims new fixtures since #127, but the starter stages' own moving heads point straight down, and nothing could aim them.
+- **Checked first:**
+  - #128 is committed as `0d45f1c` (recorded above).
+  - Attribute edits during play go to the programmer (`RequestProgrammerChange`, lost on CLEAR). Nothing could change a fixture's home look after it spawned (`PrepareHomePanTilt` is pre-play only), so a "rest" aim had no write path.
+  - `set_fixture` already gives targeting (names, IDs, groups, "them", selection), one undo step and partial replies. It is the natural home for a new control rather than a new intent (enum, parser, runner, schema, catalogue, knowledge).
+- **Measured before** (`-game` `Aim129Before`, Concert): "focus the moving heads on the stage", "aim the beams at the stage" and "point the moving lights at the performers" were all answered from the knowledge (Tilt, Palettes, Importing an MVR scene). `StageCraft.Show.Output 1-5` stayed at Pan 0 / Tilt 0 before and after.
+- **Change:**
+  - **Home position as item parameters:** new tags `Param_Fixture_HomePan` / `HomeTilt`. `ALightingFixtureActor` reads them from `HomeAttributes` and writes them through `SetHomeAttribute`: clamped to the range, NaN or a fixture without pan / tilt refused. Once registered it asks the show to re-mix the fixture (`ResolveFixtures`), so the output follows unless a cue or the programmer holds pan / tilt. Inspector rows "Home Pan" / "Home Tilt" sit under Pan / Tilt. Being ordinary parameters, they go through the controller's validated, undoable path (GameMode, history) and are saved with the fixture (`HomeAttributes` is `SaveGame`).
+  - **`StageRigFocus::SolveStageAim`** (item, location, body rotation, stage area): the #127 solver for any placed fixture. Hanging (`FocusHungFixture`) now calls it, so hung and re-aimed moving heads agree. Unlike a fixed light, a moving head below the focus point tilts up (one on the floor in front of the stage); `FindFocusPoint` keeps its "only from above" rule for fixed lights (shared `MakeFocusPoint`).
+  - **Assistant:**
+    - `EStageAIFixtureControl::FocusStage` (wire `focus_stage`, no value; the schema accepts it without one and the tool text says when to use it). The parser reads an aim verb (focus, refocus, aim, point) with a stage word (stage, performers, band, singer, artists). The stage words are marked as the aim's, so they never become the target. Armenian lexicon: ուղղիր / ուղղեք (exact; ուղղ- is also "correct"), կենտրոնացր-, կատարող-.
+    - The runner turns it into Home Pan / Home Tilt writes per fixture from `SolveStageAim`. It refuses without a deck ("There is no stage deck to aim at. Place a deck ... first.").
+    - The `set_fixture` reply now names only the fixtures that changed ("focus the lights" leaves pars that cannot pan out of the list).
+    - Found in the run: the runner's `DescribeControl` had a `default:` that answered "tilt" for any control it did not list, so the first replies read "tilt °". Tilt and the stage focus are explicit now.
+
+**Files**
+- `Source/ModularSceneBuilder/Public/Placement/StageRigFocus.h`, `Private/Placement/StageRigFocus.cpp` (`SolveStageAim`, `MakeFocusPoint`; `FocusHungFixture` uses the solver)
+- `Source/ModularSceneBuilder/Public/Data/StageParameterTypes.h`, `Private/Data/StageParameterTypes.cpp` (`Param_Fixture_HomePan`, `Param_Fixture_HomeTilt`)
+- `Source/ModularSceneBuilder/Public/Actors/LightingFixtureActor.h`, `Private/Actors/LightingFixtureActor.cpp` (`GetHomeAttributeOf`, `SetHomeAttribute`, read / write, Inspector rows)
+- `Source/ModularSceneBuilder/Public/AI/StageAITypes.h` (`FocusStage`), `Private/AI/StageAICommandParser.cpp` (`IsStageAimWord`, the aim branch), `Private/AI/StageAIArmenian.cpp` (aim words), `Private/AI/StageAICommandRunner.cpp` (writes, no-deck refusal, changed-fixture reply, `DescribeControl`), `Private/AI/StageAICommandSchema.cpp` (wire name, valueless validation, tool text), `Private/AI/StageAIToolCatalogue.cpp` (card wording)
+- Tests: `Private/AI/Tests/StageAIFocusTests.cpp` (new `StageCraft.AI.FocusStage`), `Private/History/Tests/StageHistoryWorldTests.cpp` (new `StageCraft.History.HomePosition`)
+- `Docs/ADR/0016-ai-assistant.md` (status, §8 "Re-aiming fixtures already on the stage"), `Docs/CURRENT_SYSTEMS.md` (new row), `tasks/todo.md` (follow-up closed, new follow-ups, manual check), `STATE.md`
+- No Blueprint, asset, map or ini file; no scene format change (`HomeAttributes` was already saved).
+
+**Verification**
+- **`StageCraft.AI.FocusStage`** (pure):
+  - the words: four English phrasings, "them", Armenian with an Armenian reply;
+  - the target keeps only what to aim ("beams", "movers"; never "performers" or "band");
+  - a question, "focus the camera" and "add 2 moving heads on the stage" are not the focus, and it combines with a dimmer;
+  - the tool's `focus_stage` without a value;
+  - the solver: hung plain equals hanging (Pan 0 / Tilt −45.36, onto the performers); upright on the floor in front tilts up (−77.94) onto the focus point; hung and turned 90° still lands there; none for a par or without a deck.
+- **`StageCraft.History.HomePosition`** (world, real fixtures, GameMode, history):
+  - Home Pan / Home Tilt read 0 on a mover, absent on a par, listed in the Inspector;
+  - edits move the output; a programmer tilt wins and CLEAR returns to the home tilt;
+  - undo / undo / undo back to 0, then redo;
+  - a par and NaN are refused, and a tilt past the range is clamped.
+- **Mutations** (each applied alone, built, run, reverted from saved copies; `grep MUTATION` clean):
+  - no re-mix after a home write: 5 failing checks (`History.HomePosition`);
+  - the solver ignoring the body's turn: 2 (`AI.FocusStage`, floor and turned cases);
+  - stage words not marked as the aim's: 2 (targets became "beams performers", "movers band"). The first version of the test only checked "stage", which the target reader drops anyway, so this mutation passed. The test now checks the whole target.
+- **Suite:** `RunAutomation.ps1 -Filter StageCraft -NullRHI` 334/334 (332 + 2 new), user data unchanged (181 files). Sketch 13/13, Mvr 15/15 and Vision.HungFocus are unchanged by the solver refactor.
+- **`-game` (Concert):**
+  - `Aim129After`: "focus the moving heads on the stage" took Beams 1-5 (front truss) to Pan 0 / Tilt −45.433, what hanging them gives (#127), and fixture 6 (back truss) to +56.708, as one assistant step. "undo" took them back to 0. "point the beams at the performers" aimed them again, and `StageCraft.Show.Programmer Clear` kept −45.433.
+  - `Aim129Save`: "focus the lights on the stage", Save, New from Template (0 / 0), Load: −45.433 / 56.708 again.
+  - `Aim129Reply`: "9 × Beam 280 (Moving Head): aimed at the stage (their home position, kept after CLEAR)."; Armenian «…՝ ուղղված բեմին (հիմնական դիրքը, CLEAR-ից հետո էլ մնում է)։»; "make them red" afterwards found the same nine.
+  - (The first `Aim129After` used a wrong save command name, so its reload step proved nothing; `Aim129Save` repeats it with `Scene.Save` / `Scene.Load`.)
+- **Builds:** Editor Development, Game Development and Game Shipping succeeded with no warnings. The Shipping exe (17:58) was built after the last source edit.
+- **Shipping string scan:** absent: `StageCraft.AI.FocusStage`, `StageCraft.History.HomePosition`, "Upright on the floor" and "Hung plain" (test text), "MUTATION", `StageCraft.Workspace.Press`, `StageCraft.Show.Output`. Present as the control: "aimed at the stage (their home position", "focus_stage", "Home Tilt", "There is no stage deck to aim at" (UTF-16). The `FocusStage` hits are the reply's localisation keys.
+- **Not verified:** the beams by eye from the side (the camera is too far for the values to be judged by eye; the logged values are the evidence); the Inspector rows by mouse; a Concert-like stage with pars mixed in for the changed-fixture reply (the Concert lighting is all Beam 280).
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **Gevor:**
+  - on the Concert stage ask "focus the moving heads on the stage" and look from the side: the beams land on the performers;
+  - CLEAR (they stay), then Ctrl+Z (straight down again);
+  - in the Inspector, Home Pan / Home Tilt on a Beam, edited by mouse.
+- Fixed lights already placed (pars, profiles) are not turned: that is a transform edit, not pan / tilt. Blinders already placed are not turned to the audience.
+- A cue or the programmer holding pan / tilt still wins over the home aim, as designed. The reply does not say when that hides the change.
 - The Obsidian vault on S: is still unreachable, so there is no session log.

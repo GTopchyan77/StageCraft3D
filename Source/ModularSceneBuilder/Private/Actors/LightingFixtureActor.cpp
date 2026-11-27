@@ -320,6 +320,36 @@ void ALightingFixtureActor::PrepareHomePanTilt(const FVector2D& PanTilt)
 	HomeAttributes.Add(StageCraftTags::Attribute_Tilt, float(PanTilt.Y));
 }
 
+FGameplayTag ALightingFixtureActor::GetHomeAttributeOf(const FGameplayTag& ParameterId)
+{
+	return ParameterId == StageCraftTags::Param_Fixture_HomePan ? FGameplayTag(StageCraftTags::Attribute_Pan)
+		: ParameterId == StageCraftTags::Param_Fixture_HomeTilt ? FGameplayTag(StageCraftTags::Attribute_Tilt) : FGameplayTag();
+}
+
+bool ALightingFixtureActor::SetHomeAttribute(const FGameplayTag& Attribute, float Value)
+{
+	const ULightingFixtureData* Fixture = GetFixtureData();
+	float Min = 0.f;
+	float Max = 0.f;
+	if (!Fixture || !Fixture->bHasPanTilt || !FMath::IsFinite(Value) || !Fixture->GetAttributeRange(Attribute, Min, Max))
+	{
+		return false;
+	}
+	HomeAttributes.Add(Attribute, FMath::Clamp(Value, Min, Max));
+	if (UShowControlSubsystem* ShowControl = HasActorBegunPlay() ? GetShowControl() : nullptr)
+	{
+		// The home look is the mix's bottom layer: the output follows unless a cue or the programmer holds the attribute.
+		ShowControl->ResolveFixtures({ FixtureId });
+	}
+	else
+	{
+		// Not registered yet: nothing mixes, so the output takes the home value as PrepareHomePanTilt does.
+		Attributes.Add(Attribute, HomeAttributes[Attribute]);
+	}
+	NotifyParameterChanged(Attribute == StageCraftTags::Attribute_Pan ? StageCraftTags::Param_Fixture_HomePan : StageCraftTags::Param_Fixture_HomeTilt);
+	return true;
+}
+
 void ALightingFixtureActor::BeginPlay()
 {
 	Super::BeginPlay();
@@ -1662,6 +1692,19 @@ void ALightingFixtureActor::GatherParameterSections(TArray<FStageParameterSectio
 		FStageParameterSection& Position = OutSections.Emplace_GetRef(StageCraftTags::FeatureGroup_Position, LOCTEXT("PositionSection", "Position"));
 		AddAttribute(Position, StageCraftTags::Attribute_Pan, LOCTEXT("Pan", "Pan"), 1.0, Degrees);
 		AddAttribute(Position, StageCraftTags::Attribute_Tilt, LOCTEXT("Tilt", "Tilt"), 1.0, Degrees);
+		// The home position under Pan / Tilt: those rows edit the programmer (lost on CLEAR), these where the fixture rests.
+		for (const FGameplayTag Home : { FGameplayTag(StageCraftTags::Param_Fixture_HomePan), FGameplayTag(StageCraftTags::Param_Fixture_HomeTilt) })
+		{
+			const FGameplayTag Attribute = GetHomeAttributeOf(Home);
+			float Min = 0.f;
+			float Max = 0.f;
+			FStageParameterValue Value;
+			if (Fixture->GetAttributeRange(Attribute, Min, Max) && ReadParameter(Home, Value))
+			{
+				Position.Add(Home, Home == StageCraftTags::Param_Fixture_HomePan ? LOCTEXT("HomePan", "Home Pan") : LOCTEXT("HomeTilt", "Home Tilt"), Value)
+					.Range(Min, Max).Display(1.0, Degrees).WithDefault(FStageParameterValue::MakeFloat(Fixture->GetAttributeDefault(Attribute)));
+			}
+		}
 	}
 
 	const bool bHasColorRows = Fixture->AcceptsGelPreset() || Fixture->HasCellColor() || Fixture->bHasCTO || !Fixture->ColorWheel.IsEmpty();
@@ -1789,6 +1832,13 @@ void ALightingFixtureActor::GatherParameterSections(TArray<FStageParameterSectio
 bool ALightingFixtureActor::ReadParameter(const FGameplayTag& ParameterId, FStageParameterValue& OutValue) const
 {
 	const ULightingFixtureData* Fixture = GetFixtureData();
+	if (const FGameplayTag Attribute = GetHomeAttributeOf(ParameterId); Attribute.IsValid())
+	{
+		// The home look holds every attribute the fixture has (SanitizeHomeAttributes); the default covers a fixture not yet set up.
+		const float* Home = HomeAttributes.Find(Attribute);
+		OutValue = FStageParameterValue::MakeFloat(Home ? *Home : (Fixture ? Fixture->GetAttributeDefault(Attribute) : 0.f));
+		return Fixture && Fixture->bHasPanTilt;
+	}
 	if (ParameterId == StageCraftTags::Attribute_ColorRGB)
 	{
 		OutValue = FStageParameterValue::MakeColor(GetDisplayColor(INDEX_NONE));
@@ -1881,6 +1931,10 @@ bool ALightingFixtureActor::ReadParameter(const FGameplayTag& ParameterId, FStag
 bool ALightingFixtureActor::WriteParameter(const FGameplayTag& ParameterId, const FStageParameterValue& Value)
 {
 	const ULightingFixtureData* Fixture = GetFixtureData();
+	if (const FGameplayTag Attribute = GetHomeAttributeOf(ParameterId); Attribute.IsValid())
+	{
+		return Value.Type == EStageParameterType::Float && SetHomeAttribute(Attribute, static_cast<float>(Value.Float));
+	}
 	if ((ParameterId == StageCraftTags::Attribute_ColorRGB || ParameterId == StageCraftTags::Param_Fixture_AllCells) && Value.Type == EStageParameterType::Color)
 	{
 		// The colour is reproduced over every emitter (W and A included); on a multi-cell fixture it is every cell's colour.

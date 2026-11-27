@@ -309,6 +309,12 @@ namespace StageCraftTags
 	MODULARSCENEBUILDER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Param_Fixture_Gel);
 	/** Composite row that sets every cell's colour at once. */
 	MODULARSCENEBUILDER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Param_Fixture_AllCells);
+	/**
+	 * The home look's pan and tilt (Docs/ADR/0025 §2): where a moving head points when no cue or programmer value holds it. Saved with
+	 * the fixture, edited as an item parameter (undoable), never recorded into cues. "Focus on the stage" writes them (STATE.md #129).
+	 */
+	MODULARSCENEBUILDER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Param_Fixture_HomePan);
+	MODULARSCENEBUILDER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Param_Fixture_HomeTilt);
 	MODULARSCENEBUILDER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Param_Fixture_Kind);
 	MODULARSCENEBUILDER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Param_Fixture_Dimensions);
 	MODULARSCENEBUILDER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Param_Fixture_Flux);

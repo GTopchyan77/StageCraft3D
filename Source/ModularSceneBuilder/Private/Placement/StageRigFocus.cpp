@@ -12,6 +12,12 @@ namespace StageRigFocus
 	{
 		/** A fixture hung with no aim: upside down, beam straight down. */
 		const FRotator PlainHang(0.0, 0.0, 180.0);
+
+		/** The performers' point for Spot over a valid Area (FindFocusPoint's rule without its "only from above"). */
+		FVector MakeFocusPoint(const FVector& Spot, const FBox& Area)
+		{
+			return FVector(Area.GetCenter().X, FMath::Clamp(Spot.Y, Area.Min.Y, Area.Max.Y), Area.Max.Z + FocusHeight);
+		}
 	}
 
 	bool IsFocusedAtStage(const UBaseItemData* Item)
@@ -108,7 +114,7 @@ namespace StageRigFocus
 		{
 			return {};
 		}
-		const FVector Focus(Area.GetCenter().X, FMath::Clamp(Spot.Y, Area.Min.Y, Area.Max.Y), Area.Max.Z + FocusHeight);
+		const FVector Focus = MakeFocusPoint(Spot, Area);
 		if (Spot.Z <= Focus.Z)
 		{
 			return {};
@@ -126,6 +132,37 @@ namespace StageRigFocus
 		}
 		// Z along the beam, X as close to world X as the beam allows: straight down gives exactly the plain hung axes.
 		return FRotationMatrix::MakeFromZX(Beam, FVector::ForwardVector).Rotator();
+	}
+
+	TOptional<FVector2D> SolveStageAim(const UBaseItemData& Item, const FVector& Location, const FQuat& Rotation, const FBox& Area)
+	{
+		const ULightingFixtureData* Data = Cast<ULightingFixtureData>(&Item);
+		if (!Data || !Data->bHasPanTilt)
+		{
+			return {};
+		}
+		const ULightingFixtureData& Fixture = *Data;
+		// From where the beam leaves the head (the pivots), not the body's origin: on a 30 cm head that is the difference between
+		// lighting the singer and the floor in front of them.
+		const FVector Pivot = Location + Rotation.RotateVector(Fixture.PanPivotOffset + Fixture.TiltPivotOffset);
+		if (!Area.IsValid)
+		{
+			return {};
+		}
+		// Unlike a fixed light, a moving head may aim up: one on the floor in front of the stage lights the performers too.
+		const FVector Focus = MakeFocusPoint(Pivot, Area);
+		if ((Focus - Pivot).IsNearlyZero(1.0))
+		{
+			return {};
+		}
+		float PanMin = 0.f;
+		float PanMax = 0.f;
+		float TiltMin = 0.f;
+		float TiltMax = 0.f;
+		Fixture.GetAttributeRange(StageCraftTags::Attribute_Pan, PanMin, PanMax);
+		Fixture.GetAttributeRange(StageCraftTags::Attribute_Tilt, TiltMin, TiltMax);
+		bool bClamped = false;
+		return SolvePanTilt(Rotation.UnrotateVector(Focus - Pivot), FVector2D(PanMin, PanMax), FVector2D(TiltMin, TiltMax), bClamped);
 	}
 
 	FHungFocus FocusHungFixture(const UBaseItemData* Item, const FVector& Spot, const FBox& Area)
@@ -146,23 +183,9 @@ namespace StageRigFocus
 		}
 		else if (IsHomedAtStage(Item))
 		{
-			// The body stays square to the truss, as a moving head is clamped; pan and tilt aim the beam from where it leaves the
-			// head (the pivots), within the fixture's ranges (nearest reachable aim when out of reach).
-			const ULightingFixtureData& Fixture = *CastChecked<ULightingFixtureData>(Item);
-			const FVector Pivot = Spot + PlainHang.RotateVector(Fixture.PanPivotOffset + Fixture.TiltPivotOffset);
-			const TOptional<FVector> Focus = FindFocusPoint(Pivot, Area);
-			if (Focus.IsSet())
-			{
-				float PanMin = 0.f;
-				float PanMax = 0.f;
-				float TiltMin = 0.f;
-				float TiltMax = 0.f;
-				Fixture.GetAttributeRange(StageCraftTags::Attribute_Pan, PanMin, PanMax);
-				Fixture.GetAttributeRange(StageCraftTags::Attribute_Tilt, TiltMin, TiltMax);
-				bool bClamped = false;
-				Result.HomePanTilt = SolvePanTilt(PlainHang.UnrotateVector(*Focus - Pivot), FVector2D(PanMin, PanMax), FVector2D(TiltMin, TiltMax), bClamped);
-				Result.Aim = EHungAim::Stage;
-			}
+			// The body stays square to the truss, as a moving head is clamped; pan and tilt aim the beam.
+			Result.HomePanTilt = SolveStageAim(*Item, Spot, PlainHang.Quaternion(), Area);
+			Result.Aim = Result.HomePanTilt.IsSet() ? EHungAim::Stage : EHungAim::Straight;
 			return Result;
 		}
 		// AimHungFixture never aims up; a fixture hung below its target keeps the plain hang and says so.

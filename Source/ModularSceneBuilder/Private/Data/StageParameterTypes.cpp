@@ -194,6 +194,8 @@ namespace StageCraftTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(FeatureGroup_Fixture,		"StageCraft.FeatureGroup.Fixture",		"Catalog specs of a fixture model (read-only).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Param_Fixture_Gel,			"StageCraft.Param.Fixture.Gel",			"Gel picker over the gel library (sets the colour attributes).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Param_Fixture_AllCells,		"StageCraft.Param.Fixture.AllCells",	"Sets every cell's colour at once.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Param_Fixture_HomePan,		"StageCraft.Param.Fixture.HomePan",		"Pan of the home look in degrees: where the fixture points with no cue or programmer value.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Param_Fixture_HomeTilt,		"StageCraft.Param.Fixture.HomeTilt",	"Tilt of the home look in degrees: where the fixture points with no cue or programmer value.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Param_Fixture_Kind,			"StageCraft.Param.Fixture.Kind",		"Fixture type (read-only).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Param_Fixture_Dimensions,	"StageCraft.Param.Fixture.Dimensions",	"Width x depth x height in cm (read-only).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Param_Fixture_Flux,			"StageCraft.Param.Fixture.Flux",		"Rated luminous flux in lumens (read-only).");
