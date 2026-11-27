@@ -155,10 +155,11 @@ namespace StageAICommandRunner
 		}
 
 		/**
-		 * Where Count fixtures hang for Mount (Docs/ADR/0016 §8): spread over the free spots of the chosen run, upside down like the
-		 * Sketch window's hung fixtures. False with OutRefusal when there is no truss or not room enough; OutRunName names the run.
+		 * Where Count fixtures hang for Mount (run RunNumber for a numbered run; Docs/ADR/0016 §8): spread over the free spots of the
+		 * chosen run, upside down like the Sketch window's hung fixtures. False with OutRefusal when there is no truss, no run of that
+		 * name or not room enough; OutRunName names the run.
 		 */
-		bool PlanTrussFixtures(const UStageSessionSubsystem& Session, EStageAIFixtureMount Mount, int32 Count, EStageAILanguage Language,
+		bool PlanTrussFixtures(const UStageSessionSubsystem& Session, EStageAIFixtureMount Mount, int32 RunNumber, int32 Count, EStageAILanguage Language,
 			TArray<FTransform>& OutTransforms, FText& OutRunName, FText& OutRefusal)
 		{
 			const TArray<FTrussRun> Runs = GatherTrussRuns(Session);
@@ -177,22 +178,20 @@ namespace StageAICommandRunner
 				}
 			}
 
-			// Front and back name one run; "the truss" takes the first run, from the front, with room for them all.
-			TArray<int32> Candidates;
-			if (Mount == EStageAIFixtureMount::FrontTruss)
+			// Front, back, middle and a number name one run; "the truss" takes the first run, from the front, with room for them all.
+			const TArray<int32> Candidates = StageAICommandParser::ChooseTrussRuns(Mount, RunNumber, Runs.Num());
+			if (Candidates.IsEmpty())
 			{
-				Candidates.Add(0);
-			}
-			else if (Mount == EStageAIFixtureMount::BackTruss)
-			{
-				Candidates.Add(Runs.Num() - 1);
-			}
-			else
-			{
-				for (int32 Index = 0; Index < Runs.Num(); ++Index)
-				{
-					Candidates.Add(Index);
-				}
+				OutRefusal = Mount == EStageAIFixtureMount::MiddleTruss
+					? FText::Format(Pick(Language,
+						LOCTEXT("NoMiddleTruss", "With {0} truss runs on the stage none is in the middle; say truss {1} or truss {2} (counted from the front), or the front or back truss."),
+						INVTEXT("Բեմում {0} ֆերմա կա, և միջինը չկա։ Ասեք {1}-րդ կամ {2}-րդ ֆերմա (առջևից հաշված), կամ առջևի կամ հետևի ֆերմա։")),
+						FText::AsNumber(Runs.Num()), FText::AsNumber(Runs.Num() / 2), FText::AsNumber(Runs.Num() / 2 + 1))
+					: FText::Format(Pick(Language,
+						LOCTEXT("NoSuchTrussRun", "There {0}|plural(one=is,other=are) {0} truss {0}|plural(one=run,other=runs) on the stage, so there is no truss run {1}; name one from 1 to {0}, counted from the front."),
+						INVTEXT("Բեմում {0} ֆերմա կա, {1}-րդ ֆերմա չկա։ Նշեք 1-ից {0}՝ առջևից հաշված։")),
+						FText::AsNumber(Runs.Num()), FText::AsNumber(RunNumber));
+				return false;
 			}
 			int32 MostFree = 0;
 			for (const int32 Index : Candidates)
@@ -301,7 +300,7 @@ namespace StageAICommandRunner
 				TArray<FTransform> Transforms;
 				FText RunName;
 				FText Refusal;
-				if (!Session || !PlanTrussFixtures(*Session, Command.Mount, Count, Language, Transforms, RunName, Refusal))
+				if (!Session || !PlanTrussFixtures(*Session, Command.Mount, Command.TrussRun, Count, Language, Transforms, RunName, Refusal))
 				{
 					return Refused(Session ? Refusal : Pick(Language, LOCTEXT("NoSession", "There is no stage session in this level."), INVTEXT("Այս մակարդակում բեմի նիստ չկա։")));
 				}

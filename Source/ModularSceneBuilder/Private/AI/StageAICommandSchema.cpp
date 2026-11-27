@@ -42,7 +42,8 @@ namespace StageAICommandSchema
 		struct FMountName { EStageAIFixtureMount Mount; const TCHAR* Name; };
 		const FMountName MountNames[] = {
 			{ EStageAIFixtureMount::Floor, TEXT("floor") }, { EStageAIFixtureMount::Truss, TEXT("truss") },
-			{ EStageAIFixtureMount::FrontTruss, TEXT("front_truss") }, { EStageAIFixtureMount::BackTruss, TEXT("back_truss") } };
+			{ EStageAIFixtureMount::FrontTruss, TEXT("front_truss") }, { EStageAIFixtureMount::BackTruss, TEXT("back_truss") },
+			{ EStageAIFixtureMount::MiddleTruss, TEXT("middle_truss") }, { EStageAIFixtureMount::NumberedTruss, TEXT("truss_run") } };
 
 		struct FControlName { EStageAIFixtureControl Control; const TCHAR* Name; };
 		const FControlName ControlNames[] = {
@@ -156,9 +157,11 @@ namespace StageAICommandSchema
 			Properties->SetObjectField(TEXT("count"), MakeProperty(TEXT("integer"), FString::Printf(TEXT("add_fixtures: how many, 1 to %d. Default 1. delete_items, move_items, replace_items with target named: at most how many of the matching items (the latest placed first); omit for all of them."), StageAICommandParser::MaxFixturesPerCommand)));
 			Properties->SetObjectField(TEXT("fixture_id"), MakeProperty(TEXT("integer"), TEXT("explain_fixture: the fixture ID the user names (\"why is fixture 12 dark\" is 12); omit for the selected fixture.")));
 			Properties->SetObjectField(TEXT("item"), MakeProperty(TEXT("string"), TEXT("add_fixtures: words naming the fixture type or catalog name (e.g. \"moving head spot\"); empty picks the first fixture. count_matching, and delete_items / move_items / replace_items with target named: words naming the placed items (\"spot\", \"truss\", \"lights\" for every fixture). unsupported: one of delete (clearing the whole stage), open, save.")));
-			TSharedRef<FJsonObject> Mount = MakeProperty(TEXT("string"), TEXT("add_fixtures: floor (default: a row on the floor) or hung on a truss run already on the stage: truss (the most downstage run with room for them all), front_truss (downstage, towards the audience) or back_truss (upstage)."));
+			TSharedRef<FJsonObject> Mount = MakeProperty(TEXT("string"), TEXT("add_fixtures: floor (default: a row on the floor) or hung on a truss run already on the stage: truss (the most downstage run with room for them all), front_truss (downstage, towards the audience) back_truss (upstage), middle_truss (the centre run of an odd number of runs) or truss_run (the run numbered in truss_run)."));
 			Mount->SetArrayField(TEXT("enum"), StringValues(NamesOf(MakeArrayView(MountNames))));
 			Properties->SetObjectField(TEXT("mount"), Mount);
+			Properties->SetObjectField(TEXT("truss_run"), MakeProperty(TEXT("integer"), FString::Printf(TEXT("add_fixtures with mount truss_run: the run to hang on, counted from the most downstage (1) to %d (\"truss 2\", \"the second truss\")."),
+				StageAICommandParser::MaxTrussRunNumber)));
 			TSharedRef<FJsonObject> Target = MakeProperty(TEXT("string"), TEXT("delete_items, move_items, replace_items and the fixture tools (set_fixture, select_fixtures, apply_palette, record_palette, record_group, start_effect): selection for the user's selected items (\"this\", \"the selected\"), named for the placed items matching item. Fixture tools only: fixtures for fixture_ids, group for the group named in group, recent for the fixtures the conversation last changed (\"them\", \"those\")."));
 			Target->SetArrayField(TEXT("enum"), StringValues(NamesOf(MakeArrayView(TargetNames))));
 			Properties->SetObjectField(TEXT("target"), Target);
@@ -291,7 +294,7 @@ namespace StageAICommandSchema
 				TEXT("distance_cm"), TEXT("shape"), TEXT("radius_cm"), TEXT("width_cm"), TEXT("height_cm"), TEXT("angle_degrees"), TEXT("handrails"),
 				TEXT("fixture_settings"), TEXT("search"), TEXT("listing_kinds"), TEXT("category"), TEXT("price"), TEXT("max_credits"), TEXT("sort"),
 				TEXT("listing_number"), TEXT("listing_title"), TEXT("fixture_id"), TEXT("fixture_ids"), TEXT("universe"), TEXT("address"),
-				TEXT("group"), TEXT("palette"), TEXT("palette_kind"), TEXT("effect"), TEXT("rate_hz"), TEXT("effect_size"), TEXT("mount") };
+				TEXT("group"), TEXT("palette"), TEXT("palette_kind"), TEXT("effect"), TEXT("rate_hz"), TEXT("effect_size"), TEXT("mount"), TEXT("truss_run") };
 			for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Input.Values)
 			{
 				if (!Algo::FindByPredicate(KnownFields, [&Field](const TCHAR* Known) { return Field.Key == Known; }))
@@ -542,10 +545,26 @@ namespace StageAICommandSchema
 				const FMountName* Found = FindByName(MakeArrayView(MountNames), MountName);
 				if (!Found)
 				{
-					OutError = LOCTEXT("UnknownMount", "Fixtures go on the floor, the truss, the front truss or the back truss.");
+					OutError = LOCTEXT("UnknownMount", "Fixtures go on the floor, the truss, the front truss, the back truss, the middle truss or a numbered truss run.");
 					return false;
 				}
 				Command.Mount = Found->Mount;
+			}
+			TOptional<double> TrussRun;
+			if (!ReadNumber(TEXT("truss_run"), TrussRun))
+			{
+				return false;
+			}
+			if (TrussRun.IsSet())
+			{
+				// Validate checks the range; a fraction or a stray number must not become some other run.
+				if (Command.Mount != EStageAIFixtureMount::NumberedTruss || !FMath::IsFinite(*TrussRun) || *TrussRun != FMath::RoundToDouble(*TrussRun)
+					|| FMath::Abs(*TrussRun) > double(MAX_int32))
+				{
+					OutError = LOCTEXT("TrussRunWhole", "truss_run must be a whole number and goes with mount truss_run.");
+					return false;
+				}
+				Command.TrussRun = int32(*TrussRun);
 			}
 			// Items named without a target are the placed items of that name, not the selected ones.
 			if (!Input.HasField(TEXT("target")) && !Command.ItemQuery.TrimStartAndEnd().IsEmpty())
@@ -811,6 +830,13 @@ namespace StageAICommandSchema
 			{
 				OutError = FText::Format(Pick(Language, LOCTEXT("FixtureCountRange", "I can add 1 to {0} fixtures at a time."), INVTEXT("Միանգամից կարող եմ ավելացնել 1-ից {0} սարք։")),
 					FText::AsNumber(StageAICommandParser::MaxFixturesPerCommand));
+				return false;
+			}
+			if ((Command.Mount == EStageAIFixtureMount::NumberedTruss) != (Command.TrussRun != 0)
+				|| (Command.Mount == EStageAIFixtureMount::NumberedTruss && (Command.TrussRun < 1 || Command.TrussRun > StageAICommandParser::MaxTrussRunNumber)))
+			{
+				OutError = FText::Format(Pick(Language, LOCTEXT("TrussRunRange", "Truss runs are numbered from 1 to {0}, counted from the front."),
+					INVTEXT("Ֆերմաները համարակալված են 1-ից {0}՝ առջևից հաշված։")), FText::AsNumber(StageAICommandParser::MaxTrussRunNumber));
 				return false;
 			}
 			Command.Count = Count;

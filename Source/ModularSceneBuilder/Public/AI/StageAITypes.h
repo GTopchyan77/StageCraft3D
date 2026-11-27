@@ -160,6 +160,10 @@ enum class EStageAIFixtureMount : uint8
 	FrontTruss,
 	/** Hung on the most upstage truss run. */
 	BackTruss,
+	/** Hung on the centre run of an odd number of runs (the only run when there is one); with an even number no run is the middle one. */
+	MiddleTruss,
+	/** Hung on run FStageAICommand::TrussRun, counted from the most downstage (1). */
+	NumberedTruss,
 };
 
 /** A BuildShape shape. */
@@ -251,6 +255,9 @@ struct MODULARSCENEBUILDER_API FStageAICommand
 
 	/** AddFixtures: on the floor, or hung on a truss run already on the stage. */
 	EStageAIFixtureMount Mount = EStageAIFixtureMount::Floor;
+
+	/** AddFixtures with Mount NumberedTruss: the run, 1 for the most downstage (StageAICommandParser::MaxTrussRunNumber at most). */
+	int32 TrussRun = 0;
 
 	/** DeleteItems, MoveItems, ReplaceItems. */
 	EStageAITarget Target = EStageAITarget::Selection;

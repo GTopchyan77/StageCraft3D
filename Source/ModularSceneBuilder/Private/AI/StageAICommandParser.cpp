@@ -446,6 +446,84 @@ namespace StageAICommandParser
 			return {};
 		}
 
+		/** "first" .. "tenth", "1st", "2nd", "3rd", "4th": a 1-based position. */
+		TOptional<int32> ParseOrdinal(const FString& Word)
+		{
+			static const TCHAR* const Ordinals[] = { TEXT("first"), TEXT("second"), TEXT("third"), TEXT("fourth"), TEXT("fifth"), TEXT("sixth"),
+				TEXT("seventh"), TEXT("eighth"), TEXT("ninth"), TEXT("tenth") };
+			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Ordinals); ++Index)
+			{
+				if (Word == Ordinals[Index])
+				{
+					return Index + 1;
+				}
+			}
+			int32 Digits = 0;
+			while (Digits < Word.Len() && FChar::IsDigit(Word[Digits]))
+			{
+				++Digits;
+			}
+			if (Digits > 0 && IsOneOf(Word.Mid(Digits), { TEXT("st"), TEXT("nd"), TEXT("rd"), TEXT("th") }))
+			{
+				return FCString::Atoi(*Word.Left(Digits));
+			}
+			return {};
+		}
+
+		/**
+		 * The truss run a hang request names by number (Docs/ADR/0016 §8), with the indices of the words that say it so they are neither
+		 * the count nor the fixture's name: a whole number after "truss" ("truss 2", "truss run 3", "truss number two"), or an ordinal
+		 * before it ("second truss", "3rd truss"). Armenian ordinals reach the grammar as plain digits («երկրորդ ֆերմայից» is "2
+		 * truss"), so a number right before "truss" is the run only when an earlier number is the count: «կախիր 2 ֆերմայից» is
+		 * "hang 2 from the truss".
+		 */
+		TOptional<int32> FindTrussRunNumber(const FPrompt& Prompt, TArray<int32>& OutRunWords)
+		{
+			const auto IsWhole = [](const TOptional<double>& Number) { return Number.IsSet() && *Number >= 1.0 && *Number == FMath::RoundToDouble(*Number); };
+			for (int32 Truss = Prompt.Find(TEXT("truss")); Truss != INDEX_NONE; Truss = Prompt.Find(TEXT("truss"), Truss + 1))
+			{
+				TArray<int32> Words;
+				int32 Next = Truss + 1;
+				while (Next < Prompt.Words.Num() && Words.Num() < 2 && IsOneOf(Prompt.Words[Next], { TEXT("run"), TEXT("number"), TEXT("no") }))
+				{
+					Words.Add(Next++);
+				}
+				if (Next < Prompt.Words.Num())
+				{
+					const TOptional<double> Number = ParseNumber(Prompt.Words[Next]);
+					if (IsWhole(Number))
+					{
+						Words.Add(Next);
+						OutRunWords = MoveTemp(Words);
+						return int32(FMath::Min(*Number, double(MAX_int32)));
+					}
+				}
+				if (Truss == 0)
+				{
+					continue;
+				}
+				const FString& Before = Prompt.Words[Truss - 1];
+				TOptional<int32> Run = ParseOrdinal(Before);
+				if (!Run.IsSet() && IsWhole(ParseNumber(Before)))
+				{
+					for (int32 Earlier = 0; Earlier < Truss - 1; ++Earlier)
+					{
+						if (ParseNumber(Prompt.Words[Earlier]).IsSet())
+						{
+							Run = int32(FMath::Min(*ParseNumber(Before), double(MAX_int32)));
+							break;
+						}
+					}
+				}
+				if (Run.IsSet() && *Run >= 1)
+				{
+					OutRunWords = { Truss - 1 };
+					return Run;
+				}
+			}
+			return {};
+		}
+
 		TOptional<FStageAICommand> ParseAddFixtures(const FPrompt& Prompt)
 		{
 			if (Prompt.bQuestion || !Prompt.HasAny({ TEXT("add"), TEXT("place"), TEXT("spawn"), TEXT("put"), TEXT("create"), TEXT("insert"), TEXT("hang"), TEXT("rig") }))
@@ -457,16 +535,26 @@ namespace StageAICommandParser
 			// "On the truss", or hanging / flying them without saying "floor": they hang on a run already on the stage (ADR 0016 §8).
 			const bool bOnTruss = Prompt.HasAny({ TEXT("truss"), TEXT("trusses") })
 				|| (Prompt.HasAny({ TEXT("hang"), TEXT("hung"), TEXT("fly"), TEXT("flown") }) && !Prompt.HasAny({ TEXT("floor"), TEXT("ground"), TEXT("deck") }));
+			TArray<int32> RunWords;
 			if (bOnTruss)
 			{
-				Command.Mount = Prompt.HasAny({ TEXT("back"), TEXT("rear"), TEXT("upstage") }) ? EStageAIFixtureMount::BackTruss
+				const TOptional<int32> RunNumber = FindTrussRunNumber(Prompt, RunWords);
+				Command.Mount = RunNumber.IsSet() ? EStageAIFixtureMount::NumberedTruss
+					: Prompt.HasAny({ TEXT("back"), TEXT("rear"), TEXT("upstage") }) ? EStageAIFixtureMount::BackTruss
 					: Prompt.HasAny({ TEXT("front"), TEXT("downstage") }) ? EStageAIFixtureMount::FrontTruss
+					: Prompt.HasAny({ TEXT("middle"), TEXT("centre"), TEXT("center"), TEXT("mid"), TEXT("midstage") }) ? EStageAIFixtureMount::MiddleTruss
 					: EStageAIFixtureMount::Truss;
+				Command.TrussRun = RunNumber.Get(0);
 			}
 			bool bExplicitCount = false;
 			TArray<FString> QueryWords;
-			for (const FString& Word : Prompt.Words)
+			for (int32 WordIndex = 0; WordIndex < Prompt.Words.Num(); ++WordIndex)
 			{
+				if (RunWords.Contains(WordIndex))
+				{
+					continue;
+				}
+				const FString& Word = Prompt.Words[WordIndex];
 				if (!Command.Count.IsSet())
 				{
 					if (const TOptional<double> Number = ParseNumber(Word))
@@ -513,7 +601,8 @@ namespace StageAICommandParser
 				}
 				// Where they hang is not part of what to add ("pars", not "pars truss").
 				if (bOnTruss && IsOneOf(Word, { TEXT("truss"), TEXT("trusses"), TEXT("hung"), TEXT("fly"), TEXT("flown"), TEXT("from"), TEXT("under"), TEXT("along"),
-					TEXT("across"), TEXT("back"), TEXT("rear"), TEXT("upstage"), TEXT("downstage"), TEXT("at"), TEXT("onto") }))
+					TEXT("across"), TEXT("back"), TEXT("rear"), TEXT("upstage"), TEXT("downstage"), TEXT("at"), TEXT("onto"), TEXT("middle"), TEXT("centre"),
+					TEXT("center"), TEXT("mid"), TEXT("midstage"), TEXT("run") }))
 				{
 					continue;
 				}
@@ -1521,30 +1610,6 @@ namespace StageAICommandParser
 		bool IsPositionWord(const FString& Word)
 		{
 			return IsOneOf(Singular(Word), { TEXT("number"), TEXT("no"), TEXT("listing"), TEXT("result"), TEXT("option"), TEXT("card") });
-		}
-
-		/** "first" .. "tenth", "1st", "2nd", "3rd", "4th": a 1-based position. */
-		TOptional<int32> ParseOrdinal(const FString& Word)
-		{
-			static const TCHAR* const Ordinals[] = { TEXT("first"), TEXT("second"), TEXT("third"), TEXT("fourth"), TEXT("fifth"), TEXT("sixth"),
-				TEXT("seventh"), TEXT("eighth"), TEXT("ninth"), TEXT("tenth") };
-			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Ordinals); ++Index)
-			{
-				if (Word == Ordinals[Index])
-				{
-					return Index + 1;
-				}
-			}
-			int32 Digits = 0;
-			while (Digits < Word.Len() && FChar::IsDigit(Word[Digits]))
-			{
-				++Digits;
-			}
-			if (Digits > 0 && IsOneOf(Word.Mid(Digits), { TEXT("st"), TEXT("nd"), TEXT("rd"), TEXT("th") }))
-			{
-				return FCString::Atoi(*Word.Left(Digits));
-			}
-			return {};
 		}
 
 		/** A whole number written as digits ("2"), not a word: "that one" names no position. */
@@ -3266,6 +3331,47 @@ namespace StageAICommandParser
 		}
 		return Picked;
 	}
+
+	TArray<int32> ChooseTrussRuns(EStageAIFixtureMount Mount, int32 RunNumber, int32 RunCount)
+	{
+		TArray<int32> Runs;
+		if (RunCount < 1)
+		{
+			return Runs;
+		}
+		switch (Mount)
+		{
+		case EStageAIFixtureMount::Truss:
+			for (int32 Index = 0; Index < RunCount; ++Index)
+			{
+				Runs.Add(Index);
+			}
+			break;
+		case EStageAIFixtureMount::FrontTruss:
+			Runs.Add(0);
+			break;
+		case EStageAIFixtureMount::BackTruss:
+			Runs.Add(RunCount - 1);
+			break;
+		case EStageAIFixtureMount::MiddleTruss:
+			// Of an even count two runs are equally central; guessing one would hang the rig where the user did not mean.
+			if (RunCount % 2 == 1)
+			{
+				Runs.Add(RunCount / 2);
+			}
+			break;
+		case EStageAIFixtureMount::NumberedTruss:
+			if (RunNumber >= 1 && RunNumber <= RunCount)
+			{
+				Runs.Add(RunNumber - 1);
+			}
+			break;
+		default:
+			break;
+		}
+		return Runs;
+	}
+
 	EStageAIConfirmation ParseConfirmation(const FString& Text)
 	{
 		// A confirmation is a few words; anything longer is a new request.

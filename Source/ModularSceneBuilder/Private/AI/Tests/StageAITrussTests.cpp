@@ -29,6 +29,7 @@ namespace StageAITrussTests
 		case EStageAIFixtureMount::Truss:		return TEXT("truss");
 		case EStageAIFixtureMount::FrontTruss:	return TEXT("front truss");
 		case EStageAIFixtureMount::BackTruss:	return TEXT("back truss");
+		case EStageAIFixtureMount::MiddleTruss:	return TEXT("middle truss");
 		default:								return TEXT("?");
 		}
 	}
@@ -42,7 +43,7 @@ namespace StageAITrussTests
 			return TEXT("none");
 		}
 		return FString::Printf(TEXT("%s %d '%s' %s"), *StageAICommandSchema::GetIntentName(Command->Intent), Command->Count.Get(1), *Command->ItemQuery,
-			*MountName(Command->Mount));
+			Command->Mount == EStageAIFixtureMount::NumberedTruss ? *FString::Printf(TEXT("truss run %d"), Command->TrussRun) : *MountName(Command->Mount));
 	}
 
 	/** The Y of each spot, for compact comparisons. */
@@ -172,6 +173,91 @@ bool FStageAITrussHangTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Straight below: the plain hung rotation"), Straight.Quaternion().Equals(FRotator(0.0, 0.0, 180.0).Quaternion(), 1.e-4));
 		TestTrue(TEXT("A target above is not aimed at: the plain hung rotation"),
 			StageRigFocus::AimHungFixture(FrontSpot, FVector(0.0, 0.0, 900.0)).Quaternion().Equals(FRotator(0.0, 0.0, 180.0).Quaternion(), 1.e-4));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStageAITrussNamedRunTest, "StageCraft.AI.TrussNamedRun", StageAITrussTests::Flags)
+
+bool FStageAITrussNamedRunTest::RunTest(const FString& Parameters)
+{
+	using namespace StageAITrussTests;
+
+	AddInfo(TEXT("Grammar: a run named by place or number; the run's words and number are neither the count nor the fixture's name."));
+	TestEqual(TEXT("Middle truss"), Describe(TEXT("hang 2 pars on the middle truss")), FString(TEXT("add_fixtures 2 'pars' middle truss")));
+	TestEqual(TEXT("Centre truss"), Describe(TEXT("add 4 spots to the centre truss")), FString(TEXT("add_fixtures 4 'spots' middle truss")));
+	TestEqual(TEXT("Truss 2"), Describe(TEXT("hang 4 pars on truss 2")), FString(TEXT("add_fixtures 4 'pars' truss run 2")));
+	TestEqual(TEXT("Truss run 3, no count"), Describe(TEXT("hang pars on truss run 3")), FString(TEXT("add_fixtures 1 'pars' truss run 3")));
+	TestEqual(TEXT("Truss number two"), Describe(TEXT("add 3 washes to truss number two")), FString(TEXT("add_fixtures 3 'washes' truss run 2")));
+	TestEqual(TEXT("Second truss"), Describe(TEXT("hang 6 pars on the second truss")), FString(TEXT("add_fixtures 6 'pars' truss run 2")));
+	TestEqual(TEXT("3rd truss"), Describe(TEXT("hang 2 profiles on the 3rd truss")), FString(TEXT("add_fixtures 2 'profiles' truss run 3")));
+	TestEqual(TEXT("First truss is run 1"), Describe(TEXT("hang 2 beams on the first truss")), FString(TEXT("add_fixtures 2 'beams' truss run 1")));
+	TestEqual(TEXT("Plain truss unchanged"), Describe(TEXT("hang 4 pars on the truss")), FString(TEXT("add_fixtures 4 'pars' truss")));
+	TestEqual(TEXT("Back still wins over middle words elsewhere"), Describe(TEXT("hang 2 pars on the back truss")), FString(TEXT("add_fixtures 2 'pars' back truss")));
+	TestEqual(TEXT("Armenian: middle truss"), Describe(TEXT("կախիր 2 փար միջին ֆերմայից")), FString(TEXT("add_fixtures 2 'par' middle truss")));
+	TestEqual(TEXT("Armenian: second truss"), Describe(TEXT("կախիր 4 փար երկրորդ ֆերմայից")), FString(TEXT("add_fixtures 4 'par' truss run 2")));
+	TestEqual(TEXT("Armenian: hang 2 from the truss stays a count"), Describe(TEXT("կախիր 2 ֆերմայից")), FString(TEXT("add_fixtures 2 '' truss")));
+	TestEqual(TEXT("Truss 0 is not a run"), Describe(TEXT("hang pars on truss 0")).Contains(TEXT("truss run")), false);
+
+	AddInfo(TEXT("Which runs, front (downstage) first, in the order to try."));
+	const auto Runs = [](EStageAIFixtureMount Mount, int32 Number, int32 Count)
+	{
+		TArray<FString> Parts;
+		for (const int32 Index : StageAICommandParser::ChooseTrussRuns(Mount, Number, Count))
+		{
+			Parts.Add(FString::FromInt(Index));
+		}
+		return FString::Join(Parts, TEXT(" "));
+	};
+	TestEqual(TEXT("The truss: every run, front first"), Runs(EStageAIFixtureMount::Truss, 0, 3), FString(TEXT("0 1 2")));
+	TestEqual(TEXT("Front"), Runs(EStageAIFixtureMount::FrontTruss, 0, 3), FString(TEXT("0")));
+	TestEqual(TEXT("Back"), Runs(EStageAIFixtureMount::BackTruss, 0, 3), FString(TEXT("2")));
+	TestEqual(TEXT("Middle of three"), Runs(EStageAIFixtureMount::MiddleTruss, 0, 3), FString(TEXT("1")));
+	TestEqual(TEXT("Middle of five"), Runs(EStageAIFixtureMount::MiddleTruss, 0, 5), FString(TEXT("2")));
+	TestEqual(TEXT("Middle of one: the only run"), Runs(EStageAIFixtureMount::MiddleTruss, 0, 1), FString(TEXT("0")));
+	TestEqual(TEXT("Middle of four: none (two are equally central)"), Runs(EStageAIFixtureMount::MiddleTruss, 0, 4), FString());
+	TestEqual(TEXT("Middle of two: none"), Runs(EStageAIFixtureMount::MiddleTruss, 0, 2), FString());
+	TestEqual(TEXT("Run 2 of 4"), Runs(EStageAIFixtureMount::NumberedTruss, 2, 4), FString(TEXT("1")));
+	TestEqual(TEXT("Run 4 of 4 is the back"), Runs(EStageAIFixtureMount::NumberedTruss, 4, 4), FString(TEXT("3")));
+	TestEqual(TEXT("Run 5 of 4: none"), Runs(EStageAIFixtureMount::NumberedTruss, 5, 4), FString());
+	TestEqual(TEXT("Run 0: none"), Runs(EStageAIFixtureMount::NumberedTruss, 0, 4), FString());
+	TestEqual(TEXT("No runs: none"), Runs(EStageAIFixtureMount::Truss, 0, 0), FString());
+	TestEqual(TEXT("The floor: none"), Runs(EStageAIFixtureMount::Floor, 0, 3), FString());
+
+	AddInfo(TEXT("Online tool: middle_truss, and truss_run with its number, validated at the trust boundary."));
+	{
+		FText Error;
+		FStageAICommand Middle;
+		TestTrue(TEXT("mount middle_truss reads"), StageAICommandSchema::CommandFromToolInputJson(TEXT("{\"intent\":\"add_fixtures\",\"count\":2,\"item\":\"par\",\"mount\":\"middle_truss\"}"), Middle, Error)
+			&& Middle.Mount == EStageAIFixtureMount::MiddleTruss && StageAICommandSchema::Validate(Middle, Error));
+		FStageAICommand Numbered;
+		TestTrue(TEXT("mount truss_run with truss_run 3 reads"), StageAICommandSchema::CommandFromToolInputJson(TEXT("{\"intent\":\"add_fixtures\",\"item\":\"par\",\"mount\":\"truss_run\",\"truss_run\":3}"), Numbered, Error)
+			&& Numbered.Mount == EStageAIFixtureMount::NumberedTruss && Numbered.TrussRun == 3 && StageAICommandSchema::Validate(Numbered, Error));
+		FStageAICommand Stray;
+		TestFalse(TEXT("truss_run without mount truss_run is refused"), StageAICommandSchema::CommandFromToolInputJson(TEXT("{\"intent\":\"add_fixtures\",\"mount\":\"front_truss\",\"truss_run\":2}"), Stray, Error));
+		FStageAICommand Fraction;
+		TestFalse(TEXT("a fractional run is refused"), StageAICommandSchema::CommandFromToolInputJson(TEXT("{\"intent\":\"add_fixtures\",\"mount\":\"truss_run\",\"truss_run\":2.5}"), Fraction, Error));
+		FStageAICommand NoNumber;
+		TestFalse(TEXT("mount truss_run without a number is refused"), StageAICommandSchema::CommandFromToolInputJson(TEXT("{\"intent\":\"add_fixtures\",\"mount\":\"truss_run\"}"), NoNumber, Error));
+		FStageAICommand TooFar;
+		TestFalse(TEXT("truss_run 51 is beyond MaxTrussRunNumber"), StageAICommandSchema::CommandFromToolInputJson(TEXT("{\"intent\":\"add_fixtures\",\"mount\":\"truss_run\",\"truss_run\":51}"), TooFar, Error));
+		TestTrue(TEXT("... saying the range"), Error.ToString().Contains(TEXT("1 to 50")));
+		FStageAICommand Local = StageAICommandParser::Parse(TEXT("hang pars on truss 99")).Get(FStageAICommand());
+		TestFalse(TEXT("The grammar's truss 99 is refused the same way"), StageAICommandSchema::Validate(Local, Error));
+		TestTrue(TEXT("The tool definition offers both"), StageAICommandSchema::MakeToolDefinitionJson().Contains(TEXT("\"middle_truss\""))
+			&& StageAICommandSchema::MakeToolDefinitionJson().Contains(TEXT("\"truss_run\"")));
+	}
+
+	AddInfo(TEXT("Proposal card: the named run."));
+	{
+		FStageAICommand Command = StageAICommandParser::Parse(TEXT("hang 2 pars on the middle truss")).Get(FStageAICommand());
+		TestEqual(TEXT("Middle, English"), StageAIToolCatalogue::DescribeStep(Command, EStageAILanguage::English).ToString(), FString(TEXT("Add 2 pars on the middle truss")));
+		TestEqual(TEXT("Middle, Armenian"), StageAIToolCatalogue::DescribeStep(Command, EStageAILanguage::Armenian).ToString(), FString(TEXT("Ավելացնել 2 pars միջին ֆերմայի վրա")));
+		Command = StageAICommandParser::Parse(TEXT("hang 4 pars on truss 2")).Get(FStageAICommand());
+		TestEqual(TEXT("Numbered, English"), StageAIToolCatalogue::DescribeStep(Command, EStageAILanguage::English).ToString(), FString(TEXT("Add 4 pars on truss run 2 from the front")));
+		TestEqual(TEXT("Numbered, Armenian"), StageAIToolCatalogue::DescribeStep(Command, EStageAILanguage::Armenian).ToString(), FString(TEXT("Ավելացնել 4 pars առջևից 2-րդ ֆերմայի վրա")));
+		Command.TrussRun = 1;
+		TestEqual(TEXT("Run 1, Armenian ordinal"), StageAIToolCatalogue::DescribeStep(Command, EStageAILanguage::Armenian).ToString(), FString(TEXT("Ավելացնել 4 pars առջևից 1-ին ֆերմայի վրա")));
 	}
 	return true;
 }

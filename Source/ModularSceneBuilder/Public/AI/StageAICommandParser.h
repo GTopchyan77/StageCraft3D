@@ -165,6 +165,17 @@ namespace StageAICommandParser
 	 * less than 1 or more than Free holds.
 	 */
 	MODULARSCENEBUILDER_API TArray<FVector> SpreadOverSpots(TConstArrayView<FVector> Free, int32 Count);
+
+	/** Highest run number a command can name ("truss 12"); the online tool's truss_run above it is refused. */
+	constexpr int32 MaxTrussRunNumber = 50;
+
+	/**
+	 * The runs Mount may hang on, as indices into RunCount runs ordered front (downstage) first, in the order to try (Docs/ADR/0016
+	 * §8): all of them for Truss, the first for FrontTruss, the last for BackTruss, the centre one for MiddleTruss (an odd count
+	 * only), run RunNumber (1-based) for NumberedTruss. Empty when Mount names a run that is not there (the middle of an even count,
+	 * a number beyond RunCount), for Floor, and when there are no runs.
+	 */
+	MODULARSCENEBUILDER_API TArray<int32> ChooseTrussRuns(EStageAIFixtureMount Mount, int32 RunNumber, int32 RunCount);
 }
 
 /** The assistant's words (Docs/ADR/0016-ai-assistant.md §2.3): help, answers to questions and explanations. Pure. */

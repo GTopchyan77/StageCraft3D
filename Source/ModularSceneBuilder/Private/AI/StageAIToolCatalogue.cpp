@@ -356,6 +356,12 @@ namespace StageAIToolCatalogue
 				return FText::Format(Pick(Language, LOCTEXT("AddOnFrontTruss", "{0} on the front truss"), INVTEXT("{0} առջևի ֆերմայի վրա")), Added);
 			case EStageAIFixtureMount::BackTruss:
 				return FText::Format(Pick(Language, LOCTEXT("AddOnBackTruss", "{0} on the back truss"), INVTEXT("{0} հետևի ֆերմայի վրա")), Added);
+			case EStageAIFixtureMount::MiddleTruss:
+				return FText::Format(Pick(Language, LOCTEXT("AddOnMiddleTruss", "{0} on the middle truss"), INVTEXT("{0} միջին ֆերմայի վրա")), Added);
+			case EStageAIFixtureMount::NumberedTruss:
+				// Armenian ordinals: 1-ին, then 2-րդ, 3-րդ ...
+				return FText::Format(Pick(Language, LOCTEXT("AddOnNumberedTruss", "{0} on truss run {1} from the front"),
+					Command.TrussRun == 1 ? INVTEXT("{0} առջևից 1-ին ֆերմայի վրա") : INVTEXT("{0} առջևից {1}-րդ ֆերմայի վրա")), Added, FText::AsNumber(Command.TrussRun));
 			default:
 				return Added;
 			}

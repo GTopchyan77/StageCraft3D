@@ -11349,11 +11349,111 @@ All times in ms.
   - present as the control: "spread along it and focused on the stage" and "conversation".
 - **Not verified:** a person drawing it with the mouse in the Sketch window.
 
-**Commit:** uncommitted (working tree).
+**Commit:** `c400220`.
 
 **Known issues / follow-ups**
 - **Gevor:** in the Sketch window choose an LED par, draw a deck with a truss line in front and one behind, put fixtures on the lines and GENERATE; the pars should point at the deck.
 - The Sketch only knows the decks drawn in the sketch. Truss and pars sketched over decks already on the stage still hang straight.
 - Build from Photo (Vision) still hangs its fixtures straight.
 - From #119 / #120: moving-head home focus, middle runs named by number, the restored-conversation divider.
+- The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #122 — The AI Assistant hangs fixtures on the middle truss or a numbered run (2026-11-27)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked for the next self-contained item after #121. The pick is the #119 / #121 follow-up "say which run by name when there are more than two".
+- **Checked first:** the reply side was already done. `NameTrussRun` says "truss run 2 of 3 from the front" for a middle run. The gap was the request side: only "the truss", "front" and "back" could choose a run, and the refusal for too little room said "name another run" without a way to do it.
+- **Measured before:** the new `StageCraft.AI.TrussNamedRun` was run against the old parser. All 10 run-naming checks failed:
+  - "hang 2 pars on the middle truss", "add 4 spots to the centre truss", "truss 2", "truss number two", "second truss", "3rd truss", "first truss", «միջին ֆերմայից» and «երկրորդ ֆերմայից» were all plain `Truss`. That is the front-most run with room.
+  - The run word landed in the fixture query ("pars middle", "par միջին", "pars 2").
+  - "hang pars on truss run 3" took 3 as the **count**.
+  - The plain, back and Armenian "hang 2 from the truss" checks already passed.
+- **Left open:**
+  - the #120 restored-conversation divider and CLEAR prompt (cosmetic);
+  - a moving-head home focus (needs a design: pan / tilt state at placement);
+  - blinders towards the audience;
+  - the Cue timeline (a new panel).
+- **Change:**
+  - **New mounts:** `EStageAIFixtureMount::MiddleTruss` and `NumberedTruss`. A new field, `FStageAICommand::TrussRun`, numbers the run 1-based from the most downstage.
+  - **Grammar:**
+    - middle / centre / center / mid / midstage give the middle run.
+    - A whole number after "truss" (optionally "run", "number" or "no" between) gives a numbered run: "truss 2", "truss run 3", "truss number two".
+    - So does an ordinal before "truss": "second truss", "3rd truss".
+    - The number wins over front / back / middle, and those words are skipped for the count and the fixture query.
+    - The existing `ParseOrdinal` moved up the file to be shared (no duplicate).
+  - **Armenian:**
+    - Ordinals already reach the grammar as digits («երկրորդ» → "2"), so «երկրորդ ֆերմայից» is "2 truss".
+    - A number right before "truss" is the run only when an earlier number is the count. Otherwise «կախիր 2 ֆերմայից» ("hang 2 from the truss") would become run 2.
+    - Lexicon: միջին → middle, կենտրոնական → centre (stems).
+  - **Pure `StageAICommandParser::ChooseTrussRuns(Mount, RunNumber, RunCount)`** returns the runs to try, in order:
+    - every run for Truss;
+    - the first for FrontTruss, the last for BackTruss;
+    - the centre run of an odd count for MiddleTruss (the only run when there is one);
+    - run N for NumberedTruss.
+    - It returns none for the middle of an even count: two runs are equally central, and guessing would hang the rig where the user did not mean.
+  - **Runner (`PlanTrussFixtures`):** uses the chooser. It refuses with the runs it can offer:
+    - "With 2 truss runs on the stage none is in the middle; say truss 1 or truss 2 (counted from the front), or the front or back truss."
+    - "There are 3 truss runs on the stage, so there is no truss run 4; name one from 1 to 3, counted from the front."
+    - Both have Armenian versions.
+  - **Online tool:**
+    - `mount` adds middle_truss and truss_run.
+    - A new integer field, `truss_run`, must be whole and goes only with mount truss_run.
+    - `Validate` (both paths) requires `TrussRun` exactly when the mount is NumberedTruss, within 1..`MaxTrussRunNumber` (50).
+  - **Proposal cards:** "Add 2 pars on the middle truss" and "Add 4 pars on truss run 2 from the front". In Armenian: «միջին ֆերմայի վրա», and «առջևից 2-րդ ֆերմայի վրա» with 1-ին for the first run.
+
+**Files**
+- `Source/ModularSceneBuilder/Public/AI/StageAITypes.h` (mount values, `TrussRun`)
+- `Source/ModularSceneBuilder/Public/AI/StageAICommandParser.h`, `Private/AI/StageAICommandParser.cpp` (`MaxTrussRunNumber`, `ChooseTrussRuns`, `FindTrussRunNumber`, `ParseOrdinal` moved up, `ParseAddFixtures`)
+- `Source/ModularSceneBuilder/Private/AI/StageAIArmenian.cpp` (միջին, կենտրոնական)
+- `Source/ModularSceneBuilder/Private/AI/StageAICommandSchema.cpp` (mount names, `truss_run` field and reading, `Validate`)
+- `Source/ModularSceneBuilder/Private/AI/StageAIToolCatalogue.cpp` (card wording)
+- `Source/ModularSceneBuilder/Private/AI/StageAICommandRunner.cpp` (`PlanTrussFixtures` uses the chooser, refusals)
+- Test: `Source/ModularSceneBuilder/Private/AI/Tests/StageAITrussTests.cpp` (new `StageCraft.AI.TrussNamedRun`; helpers know the new mounts)
+- `Docs/ADR/0016-ai-assistant.md` (status, §8 "Runs named by place or number"), `Docs/CURRENT_SYSTEMS.md` (AI Assistant row), `tasks/todo.md` (Phase 67), `STATE.md` (#121 commit, this entry)
+- No Blueprint, asset, map or ini file.
+
+**Verification**
+- **Test `StageCraft.AI.TrussNamedRun`:**
+  - **Grammar:** 14 prompts in English and Armenian, including "truss 0" not being a run.
+  - **Chooser:** the middle of 3, 5 and 1; none for 4 or 2; runs 2 and 4 of 4; none for run 5 of 4, run 0, no runs, or the floor.
+  - **Online tool:**
+    - middle_truss and truss_run 3 read;
+    - refused: a stray `truss_run` with front_truss, 2.5, truss_run without a number, and 51 (the refusal says "1 to 50");
+    - the grammar's "truss 99" is refused by `Validate`;
+    - the tool definition offers both.
+  - **Cards:** English and Armenian, including 1-ին.
+- **Mutations** (applied together, then reverted; `grep MUTATION` is clean):
+  - the middle of an even count picking a run fails "Middle of four" and "Middle of two";
+  - a number before "truss" counted without an earlier count fails "Armenian: hang 2 from the truss stays a count";
+  - not skipping the run's words fails 7 grammar checks and 3 cards.
+- **Suites:** `StageCraft.AI` 19/19 (`TrussHang` unchanged and passing); full `RunAutomation.ps1 -Filter StageCraft -NullRHI` 325/325, user data unchanged (181 files).
+- **`-game` `Runs122`:**
+  - **Concert template** (2 runs, X −600 and 400):
+    - "middle truss" was refused, naming truss 1 or 2;
+    - "truss 3" was refused, naming 1 to 2;
+    - "truss 2" was accepted and started placing, but the scene load one second later cut it before it finished. The numbered path is shown on the next stage instead.
+  - **Concert plus a third F34 run at X −100** (a temporary scene file, removed after the run):
+    - "hang 2 pars on the middle truss": 2 LED pars at (−100, ±400, 700), reply "hung from truss run 2 of 3 from the front … focused on the stage";
+    - «կախիր 2 փար երրորդ ֆերմայից»: 2 pars on the back run at (400, ±400, 700), Armenian reply «կախված հետևի ֆերմայից».
+    - "hang 2 profiles on the second truss" hung them on run 2 of 3.
+    - "truss 4" was refused, naming 1 to 3.
+    - "undo" removed the profiles in one step.
+    - The saved scene (`Runs122After`) holds only the four pars, all focused at the stage; the X −100 run's quaternions differ from the back run's.
+  - Log `%TEMP%/StageCraftRuns/Runs122/game.log`.
+- **Builds:** Editor Development, Game Development and Game Shipping succeeded with no warnings. The Shipping exe (11:13) was built after the last source edit.
+- **Shipping scan** (ASCII and UTF-16 at both alignments):
+  - absent: "TrussNamedRun", the test messages ("Truss 0 is not a run", "Middle of four"), "MUTATION", `StageCraft.Assistant.Ask`;
+  - present as the control: "none is in the middle", "middle_truss", "counted from the front".
+- **Not verified:** the online model choosing truss_run live (the schema is tested); typing in the panel by hand.
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **Gevor:** on a stage with three truss runs, ask "hang 2 pars on the middle truss" and "hang 2 spots on truss 3". On the Concert stage (two runs), "middle truss" should be refused, naming truss 1 or 2.
+- "Middle" names a run, not the middle of a run ("in the middle of the front truss" still means the front run, spread over it).
+- Runs are counted by their mean X. A curved truss deep across the stage counts where its centre lies.
+- From #119 / #120 / #121:
+  - moving-head home focus and blinders towards the audience;
+  - Sketch focus on decks already on the stage;
+  - the restored-conversation divider and CLEAR prompt.
 - The Obsidian vault on S: is still unreachable, so there is no session log.
