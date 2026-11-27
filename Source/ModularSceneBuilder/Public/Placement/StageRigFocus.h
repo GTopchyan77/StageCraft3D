@@ -16,11 +16,27 @@ namespace StageRigFocus
 	constexpr double FocusHeight = 150.0;
 
 	/**
+	 * Hung blinders face the audience (STATE.md #124): aimed AudienceThrow cm downstage (-X, the audience side throughout the
+	 * project) of the stage's front edge, at the eye height of a standing audience on the floor (Z 0).
+	 */
+	constexpr double AudienceThrow = 1000.0;
+	constexpr double AudienceEyeHeight = 170.0;
+
+	/**
 	 * Whether a rigger focuses Item at the performers when hanging it: fixed front and back lights (LED pars, profiles, fresnels).
-	 * Moving heads hang straight because pan / tilt aims them; blinders, strobes and bars face wherever the designer turns them
-	 * (blinders usually the audience), so they keep the plain hang. False for null and for items that are not lighting fixtures.
+	 * Moving heads hang straight because pan / tilt aims them; strobes and bars face wherever the designer turns them, so they keep
+	 * the plain hang; blinders face the audience (IsAimedAtAudience). False for null and for items that are not lighting fixtures.
 	 */
 	MODULARSCENEBUILDER_API bool IsFocusedAtStage(const UBaseItemData* Item);
+
+	/** Whether Item is a fixed blinder, which a rigger points at the audience. False for null and for non-fixtures. */
+	MODULARSCENEBUILDER_API bool IsAimedAtAudience(const UBaseItemData* Item);
+
+	/**
+	 * Where a blinder hung at Spot points: AudienceThrow downstage of the stage's front edge (the lower of Area.Min.X and Spot.X, so
+	 * one hung over the audience still points further out; Spot.X when Area is not valid), Spot's own Y, AudienceEyeHeight.
+	 */
+	MODULARSCENEBUILDER_API FVector FindAudiencePoint(const FVector& Spot, const FBox& Area);
 
 	/**
 	 * Where a fixed fixture hung at Spot is focused: the performance Area's centre in depth (X), Spot's own Y kept within the Area's
@@ -37,6 +53,29 @@ namespace StageRigFocus
 	 */
 	MODULARSCENEBUILDER_API FRotator AimHungFixture(const FVector& Spot, const FVector& Target);
 
-	/** The rotation for a fixture of Item hung at Spot over Area: aimed at its focus when IsFocusedAtStage and there is one, else the plain hang. */
+	/** Where a hung fixture ended up pointing, so a reply can say so. */
+	enum class EHungAim : uint8
+	{
+		/** The plain hang, beam straight down. */
+		Straight,
+		/** At the performers (IsFocusedAtStage). */
+		Stage,
+		/** At the audience (IsAimedAtAudience). */
+		Audience,
+	};
+
+	struct FHungFocus
+	{
+		FRotator Rotation = FRotator(0.0, 0.0, 180.0);
+		EHungAim Aim = EHungAim::Straight;
+	};
+
+	/**
+	 * How a fixture of Item hung at Spot over Area is turned: a fixed front or back light at its stage focus (none without a deck),
+	 * a blinder at the audience (always: the audience side is known even without a deck), anything else the plain hang.
+	 */
+	MODULARSCENEBUILDER_API FHungFocus FocusHungFixture(const UBaseItemData* Item, const FVector& Spot, const FBox& Area);
+
+	/** FocusHungFixture's rotation. */
 	MODULARSCENEBUILDER_API FRotator HungRotation(const UBaseItemData* Item, const FVector& Spot, const FBox& Area);
 }

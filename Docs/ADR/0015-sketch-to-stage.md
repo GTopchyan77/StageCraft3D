@@ -160,7 +160,7 @@ Rollback: stop writing `"sketch"` (and the session binding); v13 files still loa
   - `AimHungFixture`, and `HungRotation`, which combines them.
 - **What the Sketch focuses on:** a fixture hung on drawn truss is focused on the decks drawn in the same sketch (`FPlannedDeck` outlines at their tops).
 - **What stays straight:**
-  - moving heads, blinders, strobes and bars;
+  - moving heads, strobes and bars (blinders face the audience since STATE.md #124, ADR 0016 §8);
   - fixtures in a sketch without a deck;
   - fixtures standing on a deck or the floor.
 - **Where it applies:** a photo imported into the sketch becomes strokes and gets the same rule. Build from Photo (Vision, `StageVisionBom`) places its own hung fixtures and still hangs them straight; this is a follow-up.

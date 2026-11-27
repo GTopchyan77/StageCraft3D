@@ -11515,11 +11515,79 @@ All times in ms.
   - present as the control: "spread along it and focused on the stage" and "Will build: {0}".
 - **Not verified:** a person drawing it with the mouse in the Sketch window.
 
-**Commit:** uncommitted (working tree).
+**Commit:** `a90ab12`.
 
 **Known issues / follow-ups**
 - **Gevor:** on the Concert stage open the Sketch window, choose an LED par, draw a truss line in front of the stage and put fixtures on it, then GENERATE. They should point at the stage, not the floor.
 - A 70° tilt from a far front-of-house truss is what the rule gives; real rigs might use profiles there. The focus rule is unchanged.
 - Build from Photo (Vision) still hangs its fixtures straight; moving-head home focus and blinders towards the audience remain open.
 - The #120 restored-conversation divider and CLEAR prompt; the Cue timeline.
+- The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #124 — Hung blinders face the audience (2026-11-27)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked for the next self-contained item after #123. The pick is the #119 follow-up "blinders towards the audience".
+- **Why this one:** blinders are hung to blast the crowd, but the assistant and the Sketch window hung them straight down at the stage floor. The other candidates were left open:
+  - the #120 divider and CLEAR prompt (cosmetic);
+  - the Cue timeline (a new panel).
+- **Checked first:**
+  - #123 is committed as `a90ab12` (recorded above).
+  - `StageRigFocus::IsFocusedAtStage` excluded blinders on purpose ("the designer turns them"), so `HungRotation` gave them the plain hang.
+  - The runner built its focus area only for stage-focused items and chose its reply from a bool, so a third aim had no wording.
+  - The Sketch generator already goes through `HungRotation`, so it follows the shared rule.
+  - The catalog has `DA_Fixture_Blinder4` (LED Blinder 4-Cell 3200 K).
+- **Measured before** (`-game` `Blind124Before`, Concert template): "hang 2 blinders on the front truss" hung them at (−600, ±450, 700) with beam (0, 0, −1), straight down onto the thrust. The reply was "hung from the front truss, spread along it".
+- **Change** (`StageRigFocus`, pure):
+  - **Constants:** `AudienceThrow` (1000 cm) and `AudienceEyeHeight` (170 cm, a standing audience on the floor, Z 0).
+  - **`IsAimedAtAudience(Item)`:** fixed blinders only. Pan / tilt ones are aimed by those; strobes and bars keep the plain hang.
+  - **`FindAudiencePoint(Spot, Area)`:** `AudienceThrow` downstage (−X, the audience side throughout the project) of the stage's front edge, its own Y, at eye height.
+    - The front edge is the lower of `Area.Min.X` and the blinder's own X, so a blinder hung over the audience still points further out.
+    - Without a deck it is the blinder's own X: the audience side is known even then.
+  - **`FocusHungFixture` → `FHungFocus { Rotation, Aim (Straight / Stage / Audience) }`:** a target not below the fixture keeps the plain hang and reports Straight. `HungRotation` is now its rotation.
+  - **Runner:** always reads the session's performance area, hangs each spot with `FocusHungFixture` and says "and facing the audience" («և ուղղված հանդիսատեսին») when blinders were aimed.
+
+**Files**
+- `Source/ModularSceneBuilder/Public/Placement/StageRigFocus.h`, `Private/Placement/StageRigFocus.cpp`
+- `Source/ModularSceneBuilder/Private/AI/StageAICommandRunner.cpp` (hang loop, reply)
+- Tests: `Private/AI/Tests/StageAITrussTests.cpp` (new `StageCraft.AI.TrussBlinders`; includes `Data/LightingFixtureData.h`, `UObject/Package.h`), `Private/Sketch/Tests/StageSketchTests.cpp` (`Sketch.HungFocus`: "Blinders hang straight" replaced by two audience checks)
+- `Docs/ADR/0016-ai-assistant.md` (status, §8 focus line), `Docs/ADR/0015-sketch-to-stage.md` (§6 list), `Docs/CURRENT_SYSTEMS.md` (AI Assistant row), `tasks/todo.md` (Phase 67), `STATE.md` (#123 commit, this entry)
+- No Blueprint, asset, map or ini file.
+
+**Verification**
+- **`StageCraft.AI.TrussBlinders`:**
+  - **Which fixtures:** a blinder is aimed at the audience (and not at the stage); a par, a strobe, a pan / tilt blinder and null are not.
+  - **Audience point:** (−2000, −450, 170) for a front-truss blinder over a deck starting at X −1000; −2500 for one hung over the audience at X −1500; −1600 without a deck.
+  - **Aim:**
+    - the beam is along (−1400, 0, −530), 20.73° below level, with local Y still along the truss;
+    - without a deck the blinder still faces the audience;
+    - hung below eye height it hangs straight;
+    - a par still focuses on the stage, and hangs straight without a deck;
+    - a strobe keeps the plain hang;
+    - `HungRotation` equals `FocusHungFixture`'s rotation.
+- **`Sketch.HungFocus`:** the Sketch window's blinders on the front and back truss beam along (−1400, 0, −530) and (−2400, 0, −530).
+- **Mutations** (applied together, then reverted; `grep MUTATION` is clean):
+  - strobes counted as audience lights fail the two strobe checks;
+  - the deck front edge ignored fails the audience-point check, the angle check and both Sketch blinder checks;
+  - the aim reported as Stage fails "aimed at the audience" and "without a deck it still faces the audience" (the reply would say "focused on the stage").
+- **Suites:** `StageCraft.AI.Truss*` 3/3, `StageCraft.Sketch` 12/12; full `RunAutomation.ps1 -Filter StageCraft -NullRHI` 327/327, user data unchanged (181 files).
+- **`-game` `Blind124After`** (Concert template):
+  - "hang 2 blinders on the front truss": at (−600, ±450, 700), beam (−0.915, 0, −0.404), 23.8° below level. Reply "… spread along it and facing the audience".
+  - «կախիր 2 blinder հետևի ֆերմայից»: on the back truss at (400, ±400, 700), beam (−0.972, 0, −0.234), 13.5° below level, with an Armenian reply «… ուղղված հանդիսատեսին».
+  - Both rows aim at X −1800, Z 170. The Concert deck area's front edge is X −800 (the thrust).
+  - "hang 2 pars on the back truss" was still "focused on the stage", and "undo" removed them in one step.
+  - Log `%TEMP%/StageCraftRuns/Blind124After/game.log`.
+- **Builds:** Editor Development, Game Development and Game Shipping succeeded with no warnings. The Shipping exe (11:44) was built after the last source edit.
+- **Shipping scan** (ASCII and UTF-16 at both alignments):
+  - absent: "TrussBlinders", the test messages ("Hung below eye height", "Front blinder faces the audience"), "MUTATION", `StageCraft.Assistant.Ask`;
+  - present as the control: "spread along it and facing the audience" and "spread along it and focused on the stage".
+- **Not verified:** how it looks from the audience view (the light's visual direction was not screenshot-checked for blinders; they share the fixtures' local +Z beam convention), and a person drawing it in the Sketch window.
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **Gevor:** on the Concert stage ask "hang 2 blinders on the front truss". They should tilt towards the audience, not the floor. Also try blinders in the Sketch window.
+- The audience is assumed downstage (−X) and standing on the floor at Z 0, as everywhere else in the project. An audience area actor is not read.
+- Correction to #119: it gave the Concert deck area as X −1100..700, inferred from the pars. The blinder angles here show its front edge is X −800 (the thrust), so the area is −800..400. The centre, −200, which #119 did measure, is unchanged.
+- Moving-head home focus (pan / tilt) and Build from Photo (Vision) hung fixtures are still open; also the #120 divider and CLEAR prompt and the Cue timeline.
 - The Obsidian vault on S: is still unreachable, so there is no session log.

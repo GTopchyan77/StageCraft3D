@@ -15,6 +15,8 @@
 #include "AI/StageAIToolCatalogue.h"
 #include "Placement/StageRigFocus.h"
 #include "Algo/AllOf.h"
+#include "Data/LightingFixtureData.h"
+#include "UObject/Package.h"
 #include "Misc/AutomationTest.h"
 
 namespace StageAITrussTests
@@ -259,6 +261,57 @@ bool FStageAITrussNamedRunTest::RunTest(const FString& Parameters)
 		Command.TrussRun = 1;
 		TestEqual(TEXT("Run 1, Armenian ordinal"), StageAIToolCatalogue::DescribeStep(Command, EStageAILanguage::Armenian).ToString(), FString(TEXT("Ավելացնել 4 pars առջևից 1-ին ֆերմայի վրա")));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStageAITrussBlindersTest, "StageCraft.AI.TrussBlinders", StageAITrussTests::Flags)
+
+bool FStageAITrussBlindersTest::RunTest(const FString& Parameters)
+{
+	// Hung blinders face the audience (StageRigFocus, STATE.md #124); the Concert stage: deck X -1000..500, top 120, truss at 7 m.
+	const auto MakeFixture = [](EStageFixtureKind Kind, bool bPanTilt)
+	{
+		ULightingFixtureData* Fixture = NewObject<ULightingFixtureData>(GetTransientPackage());
+		Fixture->FixtureKind = Kind;
+		Fixture->bHasPanTilt = bPanTilt;
+		return Fixture;
+	};
+	const ULightingFixtureData* Blinder = MakeFixture(EStageFixtureKind::Blinder, false);
+	const ULightingFixtureData* Par = MakeFixture(EStageFixtureKind::LEDPar, false);
+	const ULightingFixtureData* Strobe = MakeFixture(EStageFixtureKind::Strobe, false);
+	const ULightingFixtureData* MovingBlinder = MakeFixture(EStageFixtureKind::Blinder, true);
+
+	TestTrue(TEXT("A blinder is aimed at the audience"), StageRigFocus::IsAimedAtAudience(Blinder));
+	TestFalse(TEXT("... not at the stage"), StageRigFocus::IsFocusedAtStage(Blinder));
+	TestFalse(TEXT("A par is not"), StageRigFocus::IsAimedAtAudience(Par));
+	TestFalse(TEXT("A strobe is not (the designer turns it)"), StageRigFocus::IsAimedAtAudience(Strobe));
+	TestFalse(TEXT("A blinder with pan / tilt is aimed by them"), StageRigFocus::IsAimedAtAudience(MovingBlinder));
+	TestFalse(TEXT("Null is not"), StageRigFocus::IsAimedAtAudience(nullptr));
+
+	const FBox Stage(FVector(-1000.0, -800.0, 0.0), FVector(500.0, 800.0, 120.0));
+	const FVector Front(-600.0, -450.0, 700.0);
+	TestTrue(TEXT("Audience point: 10 m in front of the deck's front edge, its own Y, standing eye height"),
+		StageRigFocus::FindAudiencePoint(Front, Stage).Equals(FVector(-2000.0, -450.0, 170.0)));
+	TestTrue(TEXT("Hung over the audience: further out from itself"),
+		StageRigFocus::FindAudiencePoint(FVector(-1500.0, 0.0, 700.0), Stage).Equals(FVector(-2500.0, 0.0, 170.0)));
+	TestTrue(TEXT("No deck: downstage of the blinder itself"),
+		StageRigFocus::FindAudiencePoint(Front, FBox(ForceInit)).Equals(FVector(-1600.0, -450.0, 170.0)));
+
+	const StageRigFocus::FHungFocus Aimed = StageRigFocus::FocusHungFixture(Blinder, Front, Stage);
+	const FVector Beam = Aimed.Rotation.RotateVector(FVector::UpVector);
+	TestTrue(TEXT("Hung blinder: aimed at the audience"), Aimed.Aim == StageRigFocus::EHungAim::Audience
+		&& Beam.Equals(FVector(-1400.0, 0.0, -530.0).GetSafeNormal(), 1.e-4));
+	TestTrue(TEXT("... about 21 degrees below level"), FMath::IsNearlyEqual(FMath::RadiansToDegrees(FMath::Asin(-Beam.Z)), 20.73, 0.05));
+	TestTrue(TEXT("... its Y still along the truss"), Aimed.Rotation.RotateVector(FVector::RightVector).Equals(FVector(0.0, -1.0, 0.0), 1.e-4));
+	TestTrue(TEXT("Without a deck it still faces the audience"), StageRigFocus::FocusHungFixture(Blinder, Front, FBox(ForceInit)).Aim == StageRigFocus::EHungAim::Audience);
+	TestTrue(TEXT("Hung below eye height: nothing to aim down at, straight"),
+		StageRigFocus::FocusHungFixture(Blinder, FVector(-600.0, 0.0, 150.0), Stage).Aim == StageRigFocus::EHungAim::Straight);
+	TestTrue(TEXT("A par still focuses on the stage"), StageRigFocus::FocusHungFixture(Par, Front, Stage).Aim == StageRigFocus::EHungAim::Stage);
+	TestTrue(TEXT("A par without a deck hangs straight"), StageRigFocus::FocusHungFixture(Par, Front, FBox(ForceInit)).Aim == StageRigFocus::EHungAim::Straight);
+	const StageRigFocus::FHungFocus StrobeHang = StageRigFocus::FocusHungFixture(Strobe, Front, Stage);
+	TestTrue(TEXT("A strobe keeps the plain hang"), StrobeHang.Aim == StageRigFocus::EHungAim::Straight
+		&& StrobeHang.Rotation.Quaternion().Equals(FRotator(0.0, 0.0, 180.0).Quaternion(), 1.e-6));
+	TestTrue(TEXT("HungRotation is the same rotation"), StageRigFocus::HungRotation(Blinder, Front, Stage).Quaternion().Equals(Aimed.Rotation.Quaternion(), 1.e-9));
 	return true;
 }
 

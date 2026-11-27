@@ -31,6 +31,18 @@ namespace StageRigFocus
 		}
 	}
 
+	bool IsAimedAtAudience(const UBaseItemData* Item)
+	{
+		const ULightingFixtureData* Fixture = Cast<ULightingFixtureData>(Item);
+		return Fixture && !Fixture->bHasPanTilt && Fixture->FixtureKind == EStageFixtureKind::Blinder;
+	}
+
+	FVector FindAudiencePoint(const FVector& Spot, const FBox& Area)
+	{
+		const double FrontEdge = Area.IsValid ? FMath::Min(Area.Min.X, Spot.X) : Spot.X;
+		return FVector(FrontEdge - AudienceThrow, Spot.Y, AudienceEyeHeight);
+	}
+
 	TOptional<FVector> FindFocusPoint(const FVector& Spot, const FBox& Area)
 	{
 		if (!Area.IsValid)
@@ -57,13 +69,33 @@ namespace StageRigFocus
 		return FRotationMatrix::MakeFromZX(Beam, FVector::ForwardVector).Rotator();
 	}
 
+	FHungFocus FocusHungFixture(const UBaseItemData* Item, const FVector& Spot, const FBox& Area)
+	{
+		FHungFocus Result;
+		Result.Rotation = PlainHang;
+		TOptional<FVector> Target;
+		EHungAim Aim = EHungAim::Straight;
+		if (IsFocusedAtStage(Item))
+		{
+			Target = FindFocusPoint(Spot, Area);
+			Aim = EHungAim::Stage;
+		}
+		else if (IsAimedAtAudience(Item))
+		{
+			Target = FindAudiencePoint(Spot, Area);
+			Aim = EHungAim::Audience;
+		}
+		// AimHungFixture never aims up; a fixture hung below its target keeps the plain hang and says so.
+		if (Target.IsSet() && Target->Z < Spot.Z)
+		{
+			Result.Rotation = AimHungFixture(Spot, *Target);
+			Result.Aim = Aim;
+		}
+		return Result;
+	}
+
 	FRotator HungRotation(const UBaseItemData* Item, const FVector& Spot, const FBox& Area)
 	{
-		if (!IsFocusedAtStage(Item))
-		{
-			return PlainHang;
-		}
-		const TOptional<FVector> Focus = FindFocusPoint(Spot, Area);
-		return Focus.IsSet() ? AimHungFixture(Spot, *Focus) : PlainHang;
+		return FocusHungFixture(Item, Spot, Area).Rotation;
 	}
 }

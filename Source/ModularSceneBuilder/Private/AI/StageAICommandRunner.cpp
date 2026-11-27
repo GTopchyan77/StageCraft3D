@@ -286,25 +286,32 @@ namespace StageAICommandRunner
 				{
 					return Refused(Session ? Refusal : Pick(Language, LOCTEXT("NoSession", "There is no stage session in this level."), INVTEXT("Այս մակարդակում բեմի նիստ չկա։")));
 				}
-				// Fixed front and back lights are focused at the performers; without a deck there is no stage to focus on and they hang straight.
-				const FBox Area = StageRigFocus::IsFocusedAtStage(Item) ? Session->GetPerformanceArea() : FBox(ForceInit);
-				bool bFocused = false;
+				// Fixed front and back lights are focused at the performers (straight without a deck), blinders at the audience.
+				const FBox Area = Session->GetPerformanceArea();
+				StageRigFocus::EHungAim Aim = StageRigFocus::EHungAim::Straight;
 				Plan.FixtureItem = Item;
 				for (const FTransform& Transform : Transforms)
 				{
 					FStageSketchFixturePlan& Planned = Plan.Fixtures.AddDefaulted_GetRef();
-					Planned.Transform = Transform;
+					const StageRigFocus::FHungFocus Focus = StageRigFocus::FocusHungFixture(Item, Transform.GetLocation(), Area);
+					Planned.Transform = FTransform(Focus.Rotation, Transform.GetLocation());
 					Planned.Mount = EStageSketchFixtureMount::Truss;
-					if (const TOptional<FVector> Focus = StageRigFocus::FindFocusPoint(Transform.GetLocation(), Area))
-					{
-						Planned.Transform.SetRotation(StageRigFocus::AimHungFixture(Transform.GetLocation(), *Focus).Quaternion());
-						bFocused = true;
-					}
+					Aim = Focus.Aim == StageRigFocus::EHungAim::Straight ? Aim : Focus.Aim;
 				}
-				Placement = bFocused
-					? FText::Format(Pick(Language, LOCTEXT("PlacedOnTrussFocused", "hung from {0}, spread along it and focused on the stage"),
-						INVTEXT("կախված {0}՝ հավասար բաշխված և ուղղված բեմին")), RunName)
-					: FText::Format(Pick(Language, LOCTEXT("PlacedOnTruss", "hung from {0}, spread along it"), INVTEXT("կախված {0}՝ հավասար բաշխված")), RunName);
+				switch (Aim)
+				{
+				case StageRigFocus::EHungAim::Stage:
+					Placement = FText::Format(Pick(Language, LOCTEXT("PlacedOnTrussFocused", "hung from {0}, spread along it and focused on the stage"),
+						INVTEXT("կախված {0}՝ հավասար բաշխված և ուղղված բեմին")), RunName);
+					break;
+				case StageRigFocus::EHungAim::Audience:
+					Placement = FText::Format(Pick(Language, LOCTEXT("PlacedOnTrussAudience", "hung from {0}, spread along it and facing the audience"),
+						INVTEXT("կախված {0}՝ հավասար բաշխված և ուղղված հանդիսատեսին")), RunName);
+					break;
+				default:
+					Placement = FText::Format(Pick(Language, LOCTEXT("PlacedOnTruss", "hung from {0}, spread along it"), INVTEXT("կախված {0}՝ հավասար բաշխված")), RunName);
+					break;
+				}
 			}
 			else
 			{

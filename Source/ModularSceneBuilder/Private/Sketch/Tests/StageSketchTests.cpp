@@ -446,7 +446,13 @@ bool FStageSketchHungFocusTest::RunTest(const FString& Parameters)
 		});
 	};
 	TestTrue(TEXT("Moving heads hang straight (pan / tilt aims them)"), HangsStraight(Plan(Mover, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker })));
-	TestTrue(TEXT("Blinders hang straight (the designer turns them)"), HangsStraight(Plan(Blinder, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker })));
+	// Blinders face the audience (STATE.md #124): AudienceThrow downstage of the deck's front edge (X -1000), at standing eye height.
+	const FStageSketchBuildPlan Blinders = Plan(Blinder, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker });
+	if (TestEqual(TEXT("Blinders: two hung"), Blinders.Fixtures.Num(), 2))
+	{
+		TestTrue(TEXT("Front blinder faces the audience"), Beam(Blinders.Fixtures[0]).Equals(FVector(-2000.0 + 600.0, 0.0, 170.0 - 700.0).GetSafeNormal(), 1.e-4));
+		TestTrue(TEXT("Back blinder too, over the band"), Beam(Blinders.Fixtures[1]).Equals(FVector(-2000.0 - 400.0, 0.0, 170.0 - 700.0).GetSafeNormal(), 1.e-4));
+	}
 	TestTrue(TEXT("Not a lighting fixture: straight"), HangsStraight(Plan(Items.Fixture, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker })));
 	TestTrue(TEXT("No deck drawn or on the stage: nothing to focus on, straight"), HangsStraight(Plan(Par, { FrontTruss, BackTruss, FrontMarker, BackMarker })));
 
