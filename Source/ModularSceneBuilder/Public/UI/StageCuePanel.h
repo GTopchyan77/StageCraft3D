@@ -64,7 +64,9 @@ private:
  *  - transport: GO, BACK, the active cue and the control source (Internal cue list / External DMX);
  *  - record: cue number, label and In time, the store mode (TRACK, CUE ONLY, LOOK; Docs/ADR/0026 §3) and STORE;
  *  - the cue list: number, label, In / Out / Delay times, trigger (GO, FOLLOW, WAIT) and block (edited in place), fixture count,
- *    GO TO and DELETE per cue; a row's detail line holds its feature times, wait time and curve. The active cue is marked.
+ *    GO TO and DELETE per cue; a row's detail line holds its feature times, wait time and curve. The active cue is marked;
+ *  - or (TIMELINE) the same cues in time: each GO and the Follow / Wait cues that run on from it, one bar per cue on one scale
+ *    (StageCueTimeline::Build), so when chained cues start and which ones a Wait cuts short can be seen. Read-only.
  *
  * A view in the project's binding pattern:
  *  - Reads UShowControlSubsystem; owns no cue state.
@@ -104,7 +106,16 @@ private:
 	class UWidget* BuildTransport();
 	class UWidget* BuildRecordRow();
 	class UWidget* MakeColumnTitles();
+	/** The TIMELINE view's titles; the scale's end is filled in by Rebuild. */
+	class UWidget* MakeTimelineTitles();
 	class UWidget* MakeCueRow(const FShowCue& Cue, bool bActive, int32 RowIndex);
+	/** One GO and what runs on from it: its cue numbers and how long it plays. */
+	class UWidget* MakeSequenceHeader(const TArray<FShowCue>& Cues, const struct FStageCueTimeline& Timeline, int32 SequenceIndex);
+	/** A cue's bar on the timeline: lead-in, delay, fade, all on the timeline's one scale. */
+	class UWidget* MakeTimelineRow(const FShowCue& Cue, const struct FStageCueTimeline& Timeline, int32 EntryIndex, const FShowCue* NextCue, bool bActive);
+	class UWidget* MakeBarSegment(const FLinearColor& Color, const FText& ToolTip);
+	void RebuildList(const TArray<FShowCue>& Cues, float Active);
+	void RebuildTimeline(const TArray<FShowCue>& Cues, float Active);
 	/** The row's detail line: feature times, wait time and curve. */
 	class UWidget* MakeCueDetailRow(const FShowCue& Cue, int32 RowIndex);
 	class UStageCueFadeField* MakeTimeField(float CueNumber, int32 FieldId, float Seconds, const FText& ToolTip);
@@ -140,6 +151,7 @@ private:
 	void HandleRecordNumberChanged(float InValue);
 
 	void HandleTransportPicked(int32 ChoiceIndex);
+	void HandleViewPicked(int32 ChoiceIndex);
 	void HandleSourcePicked(int32 ChoiceIndex);
 	void HandleStorePicked(int32 ChoiceIndex);
 	void HandleGoToPicked(int32 RowIndex);
@@ -163,6 +175,21 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UTextBlock> EmptyText = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UWidget> ColumnTitles = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UWidget> TimelineTitles = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UTextBlock> TimelineScaleText = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UStageChoiceButton> ListViewButton = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UStageChoiceButton> TimelineViewButton = nullptr;
 
 	UPROPERTY(Transient)
 	TObjectPtr<class USpinBox> RecordNumberField = nullptr;
@@ -197,6 +224,14 @@ private:
 
 	/** How STORE records (view state; TRACK by default, as on a console). */
 	EStageCueStoreMode StoreMode = EStageCueStoreMode::Track;
+
+	/** The cue list as rows to edit, or laid out in time (view state; the list by default). */
+	enum class ECueView : uint8
+	{
+		List,
+		Timeline,
+	};
+	ECueView CueView = ECueView::List;
 
 	/** Cues whose detail line is open (view state). */
 	TSet<float> ExpandedCues;

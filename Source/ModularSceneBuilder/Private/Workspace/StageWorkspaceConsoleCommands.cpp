@@ -12,6 +12,7 @@
 #include "CollisionQueryParams.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/Button.h"
 #include "Components/PanelSlot.h"
 #include "Components/PanelWidget.h"
 #include "Components/ScrollBox.h"
@@ -36,6 +37,7 @@
 #include "UI/StageMenuButton.h"
 #include "UI/StageMenuModel.h"
 #include "UI/StageOutlinerPanel.h"
+#include "UI/StageUIAnchors.h"
 #include "Workspace/StageWorkspaceShell.h"
 #include "Workspace/StageWorkspaceSubsystem.h"
 
@@ -580,6 +582,22 @@ namespace StageWorkspaceCommands
 		UE_LOG(LogStageWorkspace, Display, TEXT("OpenPanel %s: %s"), *PanelTag.ToString(), Workspace && Workspace->OpenPanel(PanelTag) ? TEXT("ok") : TEXT("refused"));
 	}
 
+	/** Clicks an anchored control (Docs/ADR/0030 §3) as the mouse would, so a scripted run can switch a panel's view or mode. */
+	void Press(const TArray<FString>& Args, UWorld* World)
+	{
+		UStageWorkspaceSubsystem* Workspace = GetWorkspace(World);
+		const FGameplayTag PanelTag = ParsePanelTag(Args);
+		const FName Control = Args.Num() > 1 ? FName(*Args[1]) : NAME_None;
+		const IStageAnchoredPanel* Panel = Workspace && Workspace->OpenPanel(PanelTag) ? Cast<IStageAnchoredPanel>(Workspace->FindPanelWidget(PanelTag)) : nullptr;
+		UButton* Button = Panel ? Cast<UButton>(Panel->FindAnchorWidget(Control)) : nullptr;
+		if (Button && Button->GetIsEnabled())
+		{
+			Button->OnClicked.Broadcast();
+		}
+		UE_LOG(LogStageWorkspace, Display, TEXT("Press %s %s: %s"), *PanelTag.ToString(), *Control.ToString(),
+			!Panel ? TEXT("no such panel") : !Button ? TEXT("no such button") : Button->GetIsEnabled() ? TEXT("clicked") : TEXT("disabled"));
+	}
+
 	void ClosePanel(const TArray<FString>& Args, UWorld* World)
 	{
 		UStageWorkspaceSubsystem* Workspace = GetWorkspace(World);
@@ -659,6 +677,8 @@ namespace StageWorkspaceCommands
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&CloseMainWindow));
 	FAutoConsoleCommandWithWorldAndArgs OpenPanelCommand(TEXT("StageCraft.Workspace.OpenPanel"), TEXT("<PanelTag> Opens or focuses a panel."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OpenPanel));
+	FAutoConsoleCommandWithWorldAndArgs PressCommand(TEXT("StageCraft.Workspace.Press"), TEXT("<PanelTag> <ControlId> Opens the panel and clicks one of its anchored buttons, as the mouse would."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Press));
 	FAutoConsoleCommandWithWorldAndArgs ClosePanelCommand(TEXT("StageCraft.Workspace.ClosePanel"), TEXT("<PanelTag> Closes a panel (not the viewport)."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ClosePanel));
 	FAutoConsoleCommandWithWorldAndArgs SaveLayoutCommand(TEXT("StageCraft.Workspace.SaveLayout"), TEXT("<Name> Saves the current arrangement as a user layout."),

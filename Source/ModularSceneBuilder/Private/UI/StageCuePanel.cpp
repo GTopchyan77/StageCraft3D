@@ -10,11 +10,13 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
+#include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/World.h"
 #include "Player/ModularPlayerController.h"
+#include "Show/StageCueTimeline.h"
 #include "Subsystems/ShowControlSubsystem.h"
 #include "TimerManager.h"
 #include "UI/StageCraftUITheme.h"
@@ -33,6 +35,8 @@ TConstArrayView<FStageUIAnchor> UStageCuePanel::GetAnchors()
 		{ TEXT("Back"), LOCTEXT("Back", "BACK"), LOCTEXT("BackTip", "Play the previous cue with its own fade time.") },
 		{ TEXT("Internal"), LOCTEXT("Internal", "INTERNAL"), LOCTEXT("InternalTip", "The cue list drives the fixtures (StageCraft is the console).") },
 		{ TEXT("External"), LOCTEXT("External", "EXTERNAL DMX"), LOCTEXT("ExternalTip", "Incoming DMX drives the fixtures (StageCraft visualises an external console). Cues cannot play; STORE records the incoming look.") },
+		{ TEXT("ViewList"), LOCTEXT("ViewList", "LIST"), LOCTEXT("ViewListTip", "Show the cues as a list to edit: times, triggers, labels.") },
+		{ TEXT("ViewTimeline"), LOCTEXT("ViewTimeline", "TIMELINE"), LOCTEXT("ViewTimelineTip", "Show the cues in time: each GO and the Follow and Wait cues that run on from it by themselves, with when each one starts and how long it fades.") },
 		{ TEXT("RecordNumber"), LOCTEXT("RecordCueAnchor", "Cue number to record"), LOCTEXT("RecordNumberTip", "Number of the cue to record. Decimals insert a cue between two others (2.5).") },
 		{ TEXT("RecordFade"), LOCTEXT("RecordFadeAnchor", "IN time of the new cue"), LOCTEXT("RecordFadeTip", "The cue's In time: seconds its values take to arrive when it plays (a new cue only).") },
 		{ TEXT("ModeLook"), LOCTEXT("ModeLook", "LOOK"), LOCTEXT("ModeLookTip", "Store every fixture's whole look as a blocked cue that inherits nothing.") },
@@ -61,12 +65,19 @@ namespace StageCuePanel
 	constexpr float TriggerWidth = 62.f;
 	constexpr float ToggleWidth = 22.f;
 	constexpr float FeatureLabelWidth = 34.f;
+	constexpr float TimelineLabelWidth = 150.f;
+	constexpr float TimelineTimesWidth = 92.f;
+	constexpr float TimelineBarHeight = 12.f;
+	/** An instant cue still gets a visible tick on the timeline. */
+	constexpr float InstantTickWidth = 3.f;
 
-	// Transport and source buttons report these choice indices.
+	// Transport, source and view buttons report these choice indices.
 	constexpr int32 ChoiceGo = 0;
 	constexpr int32 ChoiceBack = 1;
 	constexpr int32 ChoiceInternal = 0;
 	constexpr int32 ChoiceExternal = 1;
+	constexpr int32 ChoiceList = 0;
+	constexpr int32 ChoiceTimeline = 1;
 
 	// Time fields report these ids; a feature time is FieldFeatureBase + its EStagePaletteKind.
 	constexpr int32 FieldIn = 0;
@@ -120,6 +131,14 @@ namespace StageCuePanel
 		FNumberFormattingOptions Options;
 		Options.SetUseGrouping(false).SetMinimumFractionalDigits(0).SetMaximumFractionalDigits(3);
 		return FText::AsNumber(CueNumber, &Options);
+	}
+
+	/** "4", "2.5", "0.25": timeline seconds, without trailing zeros. */
+	FText FormatSeconds(float Seconds)
+	{
+		FNumberFormattingOptions Options;
+		Options.SetUseGrouping(false).SetMinimumFractionalDigits(0).SetMaximumFractionalDigits(2);
+		return FText::AsNumber(Seconds, &Options);
 	}
 }
 
@@ -268,7 +287,10 @@ void UStageCuePanel::BuildTree()
 	Root->SetContent(Column);
 	Column->AddChildToVerticalBox(BuildTransport());
 	Column->AddChildToVerticalBox(BuildRecordRow());
-	Column->AddChildToVerticalBox(MakeColumnTitles());
+	ColumnTitles = MakeColumnTitles();
+	Column->AddChildToVerticalBox(ColumnTitles);
+	TimelineTitles = MakeTimelineTitles();
+	Column->AddChildToVerticalBox(TimelineTitles);
 
 	EmptyText = MakeText(LOCTEXT("Empty", "No cues yet. Set up a look with the inspector or the faders (it goes into the programmer), then STORE it as cue 1."), 8, TEXT("Italic"), Palette.TextSecondary);
 	EmptyText->SetAutoWrapText(true);
@@ -334,6 +356,15 @@ UWidget* UStageCuePanel::BuildTransport()
 
 	SubtitleText = MakeText(FText::GetEmpty(), 7, TEXT("Regular"), Palette.TextSecondary);
 	Add(SubtitleText, 10.f, false);
+
+	ListViewButton = MakeButton(StageCuePanel::Anchor(TEXT("ViewList")).Label, StageCuePanel::Anchor(TEXT("ViewList")).Tooltip, ChoiceList, CueView == ECueView::List);
+	AnchorWidgets.Add(TEXT("ViewList"), ListViewButton);
+	ListViewButton->OnPicked.BindUObject(this, &ThisClass::HandleViewPicked);
+	Add(ListViewButton, 10.f, false);
+	TimelineViewButton = MakeButton(StageCuePanel::Anchor(TEXT("ViewTimeline")).Label, StageCuePanel::Anchor(TEXT("ViewTimeline")).Tooltip, ChoiceTimeline, CueView == ECueView::Timeline);
+	AnchorWidgets.Add(TEXT("ViewTimeline"), TimelineViewButton);
+	TimelineViewButton->OnPicked.BindUObject(this, &ThisClass::HandleViewPicked);
+	Add(TimelineViewButton, 2.f, false);
 
 	InternalButton = MakeButton(StageCuePanel::Anchor(TEXT("Internal")).Label, StageCuePanel::Anchor(TEXT("Internal")).Tooltip, ChoiceInternal, false);
 	AnchorWidgets.Add(TEXT("Internal"), InternalButton);
@@ -461,6 +492,43 @@ UWidget* UStageCuePanel::MakeColumnTitles()
 	return Row;
 }
 
+UWidget* UStageCuePanel::MakeTimelineTitles()
+{
+	using namespace StageCraftWidgetStyle;
+	using namespace StageCuePanel;
+	const UStageCraftUITheme& Palette = GetTheme();
+
+	UBorder* Row = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TimelineTitles"));
+	Row->SetBrush(MakeBox(Palette.PanelHeader));
+	Row->SetPadding(FMargin(10.f, 3.f));
+	UHorizontalBox* Cells = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	Row->SetContent(Cells);
+
+	const auto AddTitle = [Cells](UWidget* Widget, float LeftGap, bool bFill)
+	{
+		if (UHorizontalBoxSlot* TitleSlot = Cells->AddChildToHorizontalBox(Widget))
+		{
+			TitleSlot->SetPadding(FMargin(LeftGap, 0.f, 0.f, 0.f));
+			TitleSlot->SetVerticalAlignment(VAlign_Center);
+			if (bFill)
+			{
+				TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			}
+		}
+	};
+	AddTitle(MakeCell(*MakeText(FText::GetEmpty(), 6, TEXT("Bold"), Palette.TextSecondary), ActiveMarkerWidth), 0.f, false);
+	AddTitle(MakeCell(*MakeText(LOCTEXT("NumberColumn", "CUE"), 6, TEXT("Bold"), Palette.TextSecondary), NumberWidth), 0.f, false);
+	AddTitle(MakeCell(*MakeText(LOCTEXT("LabelColumn", "LABEL"), 6, TEXT("Bold"), Palette.TextSecondary), TimelineLabelWidth), 6.f, false);
+	AddTitle(MakeText(LOCTEXT("TimelineZero", "0 s"), 6, TEXT("Bold"), Palette.TextSecondary), 6.f, true);
+	TimelineScaleText = MakeText(FText::GetEmpty(), 6, TEXT("Bold"), Palette.TextSecondary);
+	TimelineScaleText->SetToolTipText(LOCTEXT("ScaleTip", "Every bar is on one scale: from a GO (0 s) to the end of the longest sequence."));
+	AddTitle(TimelineScaleText, 6.f, false);
+	UTextBlock* Times = MakeText(LOCTEXT("TimesColumn", "START - END (s)"), 6, TEXT("Bold"), Palette.TextSecondary);
+	Times->SetJustification(ETextJustify::Right);
+	AddTitle(MakeCell(*Times, TimelineTimesWidth), 6.f, false);
+	return Row;
+}
+
 UWidget* UStageCuePanel::MakeCueRow(const FShowCue& Cue, bool bActive, int32 RowIndex)
 {
 	using namespace StageCraftWidgetStyle;
@@ -579,6 +647,133 @@ UWidget* UStageCuePanel::MakeCueRow(const FShowCue& Cue, bool bActive, int32 Row
 	UStageChoiceButton* Delete = MakeButton(LOCTEXT("Delete", "DELETE"), LOCTEXT("DeleteTip", "Delete this cue (Ctrl+Z brings it back)."), RowIndex, false);
 	Delete->OnPicked.BindUObject(this, &ThisClass::HandleDeletePicked);
 	AddCell(MakeCell(*Delete, RowButtonWidth), 4.f, false);
+	return Row;
+}
+
+UWidget* UStageCuePanel::MakeSequenceHeader(const TArray<FShowCue>& Cues, const FStageCueTimeline& Timeline, int32 SequenceIndex)
+{
+	using namespace StageCraftWidgetStyle;
+	using namespace StageCuePanel;
+	const UStageCraftUITheme& Palette = GetTheme();
+	const FStageCueTimelineSequence& Sequence = Timeline.Sequences[SequenceIndex];
+	const FShowCue& First = Cues[Timeline.Entries[Sequence.FirstEntry].CueIndex];
+	const FShowCue& Last = Cues[Timeline.Entries[Sequence.FirstEntry + Sequence.NumEntries - 1].CueIndex];
+
+	UBorder* Row = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+	Row->SetBrush(MakeBox(Palette.PanelHeader));
+	Row->SetPadding(FMargin(10.f + ActiveMarkerWidth, 3.f, 10.f, 3.f));
+	const FText Members = Sequence.NumEntries > 1
+		? FText::Format(LOCTEXT("SequenceCues", "cues {0} - {1}"), FormatCueNumber(First.Number), FormatCueNumber(Last.Number))
+		: FText::Format(LOCTEXT("SequenceCue", "cue {0}"), FormatCueNumber(First.Number));
+	UTextBlock* Text = MakeText(FText::Format(LOCTEXT("SequenceHeader", "GO {0}   {1}   {2} s"), FText::AsNumber(SequenceIndex + 1), Members,
+		FormatSeconds(Sequence.Length)), 7, TEXT("Bold"), Palette.TextSecondary);
+	Text->SetToolTipText(Sequence.NumEntries > 1
+		? LOCTEXT("SequenceTip", "One GO plays these cues: the first on your GO, the rest by themselves (Follow or Wait). The time is how long the whole run takes.")
+		: LOCTEXT("SingleSequenceTip", "A cue played on its own GO. The time is its delay and its longest fade."));
+	Row->SetContent(Text);
+	return Row;
+}
+
+UWidget* UStageCuePanel::MakeBarSegment(const FLinearColor& Color, const FText& ToolTip)
+{
+	UBorder* Segment = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+	Segment->SetBrush(StageCraftWidgetStyle::MakeBox(Color));
+	Segment->SetPadding(FMargin(0.f));
+	Segment->SetToolTipText(ToolTip);
+	return Segment;
+}
+
+UWidget* UStageCuePanel::MakeTimelineRow(const FShowCue& Cue, const FStageCueTimeline& Timeline, int32 EntryIndex, const FShowCue* NextCue, bool bActive)
+{
+	using namespace StageCraftWidgetStyle;
+	using namespace StageCuePanel;
+	const UStageCraftUITheme& Palette = GetTheme();
+	const FStageCueTimelineEntry& Entry = Timeline.Entries[EntryIndex];
+
+	UBorder* Row = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+	Row->SetBrush(MakeBox(bActive ? WithAlpha(Palette.AccentColor, 0.18f) : (EntryIndex % 2 == 0 ? FLinearColor::Transparent : Palette.RowBackground)));
+	Row->SetPadding(FMargin(10.f, 4.f));
+	UHorizontalBox* Cells = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	Row->SetContent(Cells);
+	const auto AddCell = [Cells](UWidget* Widget, float LeftGap, bool bFill)
+	{
+		if (UHorizontalBoxSlot* CellSlot = Cells->AddChildToHorizontalBox(Widget))
+		{
+			CellSlot->SetPadding(FMargin(LeftGap, 0.f, 0.f, 0.f));
+			CellSlot->SetVerticalAlignment(VAlign_Center);
+			if (bFill)
+			{
+				CellSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			}
+		}
+	};
+
+	AddCell(MakeCell(*MakeText(bActive ? LOCTEXT("ActiveMarker", ">") : FText::GetEmpty(), 9, TEXT("Bold"), Palette.AccentColor), ActiveMarkerWidth), 0.f, false);
+	AddCell(MakeCell(*MakeText(FormatCueNumber(Cue.Number), 9, TEXT("Bold"), bActive ? Palette.AccentColor : Palette.TextPrimary), NumberWidth), 0.f, false);
+	UTextBlock* Label = MakeText(Cue.Label.IsEmpty() ? TriggerLabel(Cue.Timing) : Cue.Label, 8, TEXT("Regular"), Cue.Label.IsEmpty() ? Palette.TextSecondary : Palette.TextPrimary);
+	Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+	AddCell(MakeCell(*Label, TimelineLabelWidth), 6.f, false);
+
+	// The bar: fill slots weighted in seconds, so the row's width is the timeline's scale without any pixel arithmetic.
+	const float Scale = FMath::Max(Timeline.LongestSequence, 1.f);
+	const float DelayRuns = FMath::Min(Entry.Delay, Entry.Runs);
+	const float FadeRuns = Entry.Runs - DelayRuns;
+	const FText Starts = Entry.Start <= 0.f
+		? LOCTEXT("StartsOnGo", "Starts on its GO")
+		: FText::Format(LOCTEXT("StartsAfter", "Starts {0} s after the GO ({1})"), FormatSeconds(Entry.Start),
+			Cue.Timing.Trigger == EStageCueTrigger::Follow ? LOCTEXT("ByFollow", "Follow: when the cue before it finishes")
+				: FText::Format(LOCTEXT("ByWait", "Wait: {0} s after the cue before it starts"), FormatSeconds(Cue.Timing.WaitTime)));
+	FText Tip = FText::Format(LOCTEXT("BarTip", "{0}. Delay {1} s, then up to {2} s of fades (its longest time). Ends {3} s after the GO."),
+		Starts, FormatSeconds(Entry.Delay), FormatSeconds(Entry.Fade), FormatSeconds(Entry.GetEnd()));
+	if (Entry.bCut && NextCue)
+	{
+		Tip = FText::Format(LOCTEXT("CutTip", "{0} Cue {1} starts {2} s into it and takes over: its fades stop where they are and carry on with cue {1}'s timing."),
+			Tip, FormatCueNumber(NextCue->Number), FormatSeconds(Entry.Runs));
+	}
+
+	UBorder* Track = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+	Track->SetBrush(MakeBox(WithAlpha(Palette.Divider, 0.35f)));
+	Track->SetPadding(FMargin(0.f));
+	Track->SetToolTipText(Tip);
+	UHorizontalBox* Bar = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	Track->SetContent(Bar);
+	// A part with seconds fills that share of the scale; one without (the instant tick) keeps its own width. No part: empty time.
+	const auto AddPart = [this, Bar](UWidget* Part, TOptional<float> Seconds)
+	{
+		if (UHorizontalBoxSlot* PartSlot = Bar->AddChildToHorizontalBox(Part ? Part : WidgetTree->ConstructWidget<USpacer>(USpacer::StaticClass())))
+		{
+			FSlateChildSize Size(Seconds.IsSet() ? ESlateSizeRule::Fill : ESlateSizeRule::Automatic);
+			Size.Value = Seconds.Get(1.f);
+			PartSlot->SetSize(Size);
+		}
+	};
+	AddPart(nullptr, Entry.Start);
+	AddPart(MakeBarSegment(WithAlpha(Palette.AccentColor, 0.3f), Tip), DelayRuns);
+	const FLinearColor FadeColor = Entry.bCut ? Palette.WarningColor : Palette.AccentColor;
+	if (FadeRuns > KINDA_SMALL_NUMBER)
+	{
+		AddPart(MakeBarSegment(FadeColor, Tip), FadeRuns);
+	}
+	else if (!Entry.bCut)
+	{
+		// An instant cue (or one with only a delay): a tick where it snaps, so it does not vanish from its own row.
+		USizeBox* Tick = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		Tick->SetWidthOverride(InstantTickWidth);
+		Tick->SetContent(MakeBarSegment(FadeColor, Tip));
+		AddPart(Tick, NullOpt);
+	}
+	AddPart(nullptr, FMath::Max(0.f, Scale - Entry.GetEnd()));
+
+	USizeBox* TrackBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+	TrackBox->SetHeightOverride(TimelineBarHeight);
+	TrackBox->SetContent(Track);
+	AddCell(TrackBox, 6.f, true);
+
+	UTextBlock* Times = MakeText(FText::Format(LOCTEXT("StartEnd", "{0} - {1}{2}"), FormatSeconds(Entry.Start), FormatSeconds(Entry.GetEnd()),
+		Entry.bCut ? LOCTEXT("CutMark", " cut") : FText::GetEmpty()), 8, TEXT("Regular"), Entry.bCut ? Palette.WarningColor : Palette.TextSecondary);
+	Times->SetJustification(ETextJustify::Right);
+	Times->SetToolTipText(Tip);
+	AddCell(MakeCell(*Times, TimelineTimesWidth), 6.f, false);
 	return Row;
 }
 
@@ -722,25 +917,19 @@ void UStageCuePanel::Rebuild()
 	const TArray<FShowCue> NoCues;
 	const TArray<FShowCue>& Cues = Subsystem ? Subsystem->GetCues() : NoCues;
 	const float Active = Subsystem ? Subsystem->GetActiveCueNumber() : -1.f;
-	for (const FShowCue& Cue : Cues)
+	const bool bTimeline = CueView == ECueView::Timeline;
+	if (bTimeline)
 	{
-		const bool bActive = Active >= 0.f && FMath::IsNearlyEqual(Cue.Number, Active, StageCueRules::NumberResolution * 0.5f);
-		const int32 RowIndex = RowCueNumbers.Num();
-		ListBody->AddChildToVerticalBox(MakeCueRow(Cue, bActive, RowIndex));
-		if (ExpandedCues.Contains(Cue.Number))
-		{
-			ListBody->AddChildToVerticalBox(MakeCueDetailRow(Cue, RowIndex));
-		}
-		RowCueNumbers.Add(Cue.Number);
+		RebuildTimeline(Cues, Active);
 	}
-	// A deleted cue's detail line does not come back if a new cue later takes its number.
-	for (auto It = ExpandedCues.CreateIterator(); It; ++It)
+	else
 	{
-		if (!RowCueNumbers.Contains(*It))
-		{
-			It.RemoveCurrent();
-		}
+		RebuildList(Cues, Active);
 	}
+	ColumnTitles->SetVisibility(bTimeline ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+	TimelineTitles->SetVisibility(bTimeline && !Cues.IsEmpty() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	SetSegmentActive(*ListViewButton, !bTimeline);
+	SetSegmentActive(*TimelineViewButton, bTimeline);
 	for (int32 Mode = 0; Mode < StoreModeButtons.Num(); ++Mode)
 	{
 		SetSegmentActive(*StoreModeButtons[Mode], static_cast<EStageCueStoreMode>(Mode) == StoreMode);
@@ -772,6 +961,49 @@ void UStageCuePanel::Rebuild()
 	SetSegmentActive(*InternalButton, !bExternal);
 	SetSegmentActive(*ExternalButton, bExternal);
 	RefreshStoreButton();
+}
+
+void UStageCuePanel::RebuildList(const TArray<FShowCue>& Cues, float Active)
+{
+	for (const FShowCue& Cue : Cues)
+	{
+		const bool bActive = Active >= 0.f && FMath::IsNearlyEqual(Cue.Number, Active, StageCueRules::NumberResolution * 0.5f);
+		const int32 RowIndex = RowCueNumbers.Num();
+		ListBody->AddChildToVerticalBox(MakeCueRow(Cue, bActive, RowIndex));
+		if (ExpandedCues.Contains(Cue.Number))
+		{
+			ListBody->AddChildToVerticalBox(MakeCueDetailRow(Cue, RowIndex));
+		}
+		RowCueNumbers.Add(Cue.Number);
+	}
+	// A deleted cue's detail line does not come back if a new cue later takes its number.
+	for (auto It = ExpandedCues.CreateIterator(); It; ++It)
+	{
+		if (!RowCueNumbers.Contains(*It))
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void UStageCuePanel::RebuildTimeline(const TArray<FShowCue>& Cues, float Active)
+{
+	// Built from the list as it is on each rebuild (cue edits, starts, finishes): the timeline holds no state of its own.
+	const FStageCueTimeline Timeline = StageCueTimeline::Build(Cues);
+	TimelineScaleText->SetText(FText::Format(LOCTEXT("TimelineScale", "{0} s"), StageCuePanel::FormatSeconds(FMath::Max(Timeline.LongestSequence, 1.f))));
+	for (int32 SequenceIndex = 0; SequenceIndex < Timeline.Sequences.Num(); ++SequenceIndex)
+	{
+		ListBody->AddChildToVerticalBox(MakeSequenceHeader(Cues, Timeline, SequenceIndex));
+		const FStageCueTimelineSequence& Sequence = Timeline.Sequences[SequenceIndex];
+		for (int32 EntryIndex = Sequence.FirstEntry; EntryIndex < Sequence.FirstEntry + Sequence.NumEntries; ++EntryIndex)
+		{
+			const int32 CueIndex = Timeline.Entries[EntryIndex].CueIndex;
+			const FShowCue& Cue = Cues[CueIndex];
+			const bool bActive = Active >= 0.f && FMath::IsNearlyEqual(Cue.Number, Active, StageCueRules::NumberResolution * 0.5f);
+			ListBody->AddChildToVerticalBox(MakeTimelineRow(Cue, Timeline, EntryIndex, Cues.IsValidIndex(CueIndex + 1) ? &Cues[CueIndex + 1] : nullptr, bActive));
+			RowCueNumbers.Add(Cue.Number);
+		}
+	}
 }
 
 float UStageCuePanel::GetSuggestedCueNumber() const
@@ -835,6 +1067,16 @@ void UStageCuePanel::HandleTransportPicked(int32 ChoiceIndex)
 		{
 			Controller->RequestCueBack();
 		}
+	}
+}
+
+void UStageCuePanel::HandleViewPicked(int32 ChoiceIndex)
+{
+	const ECueView Picked = ChoiceIndex == StageCuePanel::ChoiceTimeline ? ECueView::Timeline : ECueView::List;
+	if (Picked != CueView)
+	{
+		CueView = Picked;
+		RequestRebuild();
 	}
 }
 

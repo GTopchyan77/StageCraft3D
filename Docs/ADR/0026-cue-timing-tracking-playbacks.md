@@ -3,6 +3,7 @@
 - **Status:** accepted.
   - F3a (timing and tracking): implemented with STATE.md #61.
   - F3b (cue lists, playbacks and masters): with STATE.md #62.
+  - The cue timeline view (§2.1): with STATE.md #128.
 - **Related:**
   - ADR 0011 (cue list), ADR 0025 (programmer and output mix), ADR 0028 (palettes and references), ADR 0003 (undo).
   - tasks/todo.md Phase 34 (gaps G5, G6, G7).
@@ -40,6 +41,23 @@ F3a closes G5 and G6. F3b closes G7.
 - The subsystem ticks while an automatic Go is armed, and never at idle.
 
 **Back** plays the cue before the active one, with that cue's own times, as before.
+
+### 2.1 The timeline view (STATE.md #128)
+
+The Cue panel has a **LIST / TIMELINE** segment. TIMELINE shows the same cues in time, read-only:
+- One section per **sequence**: a GO cue and the Follow / Wait cues that run on from it by themselves, headed "GO n, cues a - b, length". The first cue starts a sequence whatever its trigger, since nothing comes before it.
+- One bar per cue, all on **one scale** (the longest sequence), so bars compare across sequences: lead-in, then the delay (dim), then the fade (accent). An instant cue gets a 3 px tick.
+- **A Wait that starts before the cue before it has finished cuts that cue short**. `PlayCue` takes over the running fade: the fixtures carry on from where they are, on the new cue's timing. The cut part is drawn in the warning colour and marked "cut", and the tooltip names the cue that takes over.
+- The active cue's row is marked, as in the list.
+
+`StageCueTimeline::Build` (pure) is the one layout. It follows the player's rules: Follow starts at the previous cue's end (delay included), Wait at the previous cue's start plus the wait time. The world test `Show.CueTimeline.Playback` plays a chain in 50 ms frames and checks each cue starts where the timeline shows it.
+
+**Times are the configured ones.** The fade engine only fades attributes whose values change, so a cue whose fixtures are already at its values finishes at once, and a Follow after it starts sooner than the bar shows. This is why the bar's tooltip says "up to". It was measured in the first playback run: a cue whose dimmer target equalled the home value made the Follow cue start after 0.05 s, not 1 s. Showing the played length would need the look the cue starts from, which depends on what played before (Back, GO TO, the programmer). So the timeline shows what the cue is set to do.
+
+**Not done:**
+- Dragging bars to edit times; the times are edited in the list.
+- A moving playhead (the panel does not tick; Rules.md: push, never poll).
+- Effects' own timing.
 
 ## 3. Decision: tracking (F3a)
 

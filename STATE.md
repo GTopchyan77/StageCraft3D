@@ -11787,7 +11787,7 @@ All times in ms.
   - present as the control: "spread along it and focused on the stage", "facing the audience".
 - **Not verified:** the beam by eye in a close viewport; Build from Photo end to end (needs the online vision model); a GDTF fixture whose tilt range cannot reach the focus (the solver's clamping is covered by `Mvr.Aim`).
 
-**Commit:** uncommitted (working tree).
+**Commit:** `2db81a4`. STATE #126 carries `c8b6d78`.
 
 **Known issues / follow-ups**
 - **Gevor:**
@@ -11795,4 +11795,56 @@ All times in ms.
   - CLEAR the programmer; they stay there.
 - Fixtures already placed (the starter stages' own Beams) keep 0 / 0. Re-aiming on request is a follow-up.
 - The Cue timeline.
+- The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #128 — Cue timeline view in the Cue panel (2026-11-27)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked for the next self-contained item after #127, naming the Cue timeline view. It was the open box in tasks/todo.md Phase 15 ("Cue timeline view (not started)") and the last ⚪ show-control row in CURRENT_SYSTEMS.
+- **Checked first:**
+  - #127 is committed as `2db81a4` (recorded above).
+  - Nothing laid cues out in time. The Cue panel listed each cue's trigger ("FOLLOW", "WAIT 1.5") but not when a chained cue starts, how long a GO runs, or that a Wait shorter than the cue before it cuts that cue short.
+  - `UShowControlSubsystem::PlayCue` rules: a cue started forward arms the next cue's Follow (fires when the running fade completes) or Wait (`WaitTime` after this start). A new start resets the running fades (take-over from where the fixtures are). `FadeDuration` is the longest delay + duration of the attributes that actually change.
+- **Measured** (world test, real fixtures, 50 ms frames): a GO / Follow (0.5 s delay) / Wait 1 / Follow chain started at 0.00, 1.00, 2.00 and 3.00 s, where the layout puts them. The first run of that test also measured the limit of any configured-time view: a cue whose dimmer target equalled the fixture's home value finished at once, so the Follow after it started at 0.05 s, not 1 s. The test now uses values that move. The view shows configured times, says "up to", and ADR 0026 §2.1 records the limit.
+- **Change:**
+  - **`StageCueTimeline`** (new, pure): `GetLongestTime` (In, Out when set, feature times) and `Build`. A GO cue (and the first cue) starts a sequence. Follow starts at the previous cue's end, delay included; Wait at the previous cue's start plus the wait time, and it marks the previous cue `bCut` with its shortened `Runs`. It returns the sequence lengths and one scale (the longest sequence). Negative or NaN times count as 0.
+  - **`UStageCuePanel`:**
+    - LIST / TIMELINE segment in the header; both are anchors (`ViewList`, `ViewTimeline`) the assistant can point at. View state only; the list is the default.
+    - TIMELINE replaces the editable rows with a header per sequence ("GO 1   cues 1 - 4   6.5 s") and one bar per cue: lead-in, delay (dim accent), fade (accent; warning colour when cut), weighted fill slots in seconds, so no pixel arithmetic. An instant cue gets a 3 px tick. A start - end column ends in "cut" for a cut cue. The bar tooltip says when it starts and why (Follow / Wait), its delay, "up to" its longest time, and which cue takes over.
+    - Built on the same next-tick rebuilds as the list (cue changes, starts, finishes), so the active marker moves with playback. No tick, no state of its own.
+  - **`StageCraft.Workspace.Press <PanelTag> <ControlId>`** (development only, compiled out of Shipping): opens the panel and clicks an anchored button, so scripted runs can switch views.
+
+**Files**
+- `Source/ModularSceneBuilder/Public/Show/StageCueTimeline.h`, `Private/Show/StageCueTimeline.cpp` (new)
+- `Source/ModularSceneBuilder/Public/UI/StageCuePanel.h`, `Private/UI/StageCuePanel.cpp` (view segment, timeline titles, sequence headers, bars)
+- `Source/ModularSceneBuilder/Private/Workspace/StageWorkspaceConsoleCommands.cpp` (`Press`)
+- `Source/ModularSceneBuilder/Private/Show/Tests/StageCueTimelineTests.cpp` (new: `StageCraft.Show.CueTimeline.Layout`, `StageCraft.Show.CueTimeline.Playback`)
+- `Docs/ADR/0026-cue-timing-tracking-playbacks.md` (status, new §2.1), `Docs/CURRENT_SYSTEMS.md` (new row), `tasks/todo.md` (Phase 15 box closed, follow-ups, manual check), `STATE.md`
+- No Blueprint, asset, map or ini file (the panel is code-built; `DA_Panel_Cues` unchanged).
+
+**Verification**
+- **`StageCraft.Show.CueTimeline.Layout`** (pure): empty list; longest time (Out only when switched on, feature times, negative / NaN as 0); a six-cue list with two GOs (Follow after a delay, a Wait cutting a Follow to 1 s, a Wait after the end, instant cues, lengths 8 and 0, one scale 8); a leading Follow; a Wait landing exactly on the end (no cut) and inside the delay (cut).
+- **`StageCraft.Show.CueTimeline.Playback`** (world, two real movers): cues start at 0.00 / 1.00 / 2.00 / 3.00 s in playback, matching the layout within one frame; the chain stops by itself at the sequence length; cue 2 is marked cut; B's dimmer still arrives on cue 3's timing.
+- **Mutations** (each applied alone, built, run, reverted; the restored file is byte-identical to the saved copy):
+  - Wait counted from the previous cue's end: 16 failing checks, both tests;
+  - no cut: 5 failing checks, both tests;
+  - Follow ignoring the previous cue's delay: 7 failing checks (Layout).
+- **Suite:** `RunAutomation.ps1 -Filter StageCraft -NullRHI` 332/332 (330 + 2 new), user data unchanged (181 files).
+- **`-game` `Timeline128b`** (Concert template, scripted):
+  - five cues recorded, then 2 Follow with a 0.5 s delay, 3 Wait 1.5, 4 Follow;
+  - TIMELINE via `Press`: "GO 1   cues 1 - 4   6.5 s", bars 0 - 2, "2 - 3.5 cut" (dim delay, red cut fade), 3.5 - 5.5, 5.5 - 6.5; GO 2 holds cue 5;
+  - GO TO 1: 3 s later the log shows cue 2 active (timeline: 2 at 2 s, 3 at 3.5 s) and the row marked "> 2 (fading)"; 10 s later the chain stopped at cue 4, idle;
+  - LIST via `Press` brings the editable rows back.
+  - Screenshots: `%TEMP%\StageCraftRuns\Timeline128b\Window_165319.png` (timeline), `Window_165322.png` (cue 2 playing).
+- **Builds:** Editor Development, Game Development and Game Shipping succeeded with no warnings. The Shipping exe (17:10) was built after the last source edit.
+- **Shipping string scan:** absent: "StageCraft.Workspace.Press", its "Press %s %s" log text, "CueTimeline" (test names), "played at" (test message); present as the control: "TIMELINE", "Show the cues in time", "START - END" (UTF-16).
+- **Not verified:** the TIMELINE segment and bar tooltips by mouse; a very long cue list (the rows are plain widgets, as the list's are).
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **Gevor:** open the Cue panel, click TIMELINE, hover a bar (tooltip), GO a chain and watch the marker move, click LIST.
+- The bars show configured times. A cue whose fixtures are already at its values finishes sooner in playback, so the Follow after it starts sooner (ADR 0026 §2.1).
+- Not done: dragging bars to edit times, a moving playhead, effect timing.
+- Still open from #127: re-aiming moving heads already placed.
 - The Obsidian vault on S: is still unreachable, so there is no session log.

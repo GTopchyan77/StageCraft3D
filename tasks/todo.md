@@ -323,7 +323,9 @@ See `STATE.md` for detailed history of completed work.
 - [x] Builds: Editor / Game Development / Game Shipping; 54/54 automation; scripted runs R38_Run1-4 (cue ops, refusals, undo, save/load v3, playback on fixtures, PDF checked)
 - [ ] Manual verification (Gevor): Cue panel by mouse (GO/BACK, STORE/RE-RECORD, inline label/fade, GO TO, DELETE, source segment), File > Production entries, EXPORT PDF, print the PDF (STATE.md #38)
 - [x] GO keyboard shortcut (Ctrl+Enter GO, Ctrl+Backspace BACK, rebindable; StageKeyBindings), tracking cues and follow/wait times (F3a, STATE.md #61) (box found stale in #113)
-- [ ] Cue timeline view (not started)
+- [x] Cue timeline view: LIST / TIMELINE in the Cue panel, one bar per cue by sequence, Wait cut-offs marked; `StageCueTimeline::Build` checked against playback (STATE.md #128, ADR 0026 §2.1)
+- [ ] Timeline follow-ups: drag bars to edit times, a moving playhead, played length rather than configured length (needs the starting look), effect timing
+- [ ] Manual check (Gevor): Cue panel TIMELINE by mouse, bar tooltips, switching back to LIST (STATE.md #128)
 - [x] Packaged build check with the new panel asset (#39: DA_Panel_Cues in the Shipping and Development containers)
 - [ ] PDF: embedded Unicode font if non-Latin labels matter
 
