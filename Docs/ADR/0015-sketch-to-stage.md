@@ -1,6 +1,6 @@
 # ADR 0015: Sketch to Stage (2D drawing window and 3D generation)
 
-- **Status:** accepted. See STATE.md #42; amended in §5 (STATE.md #113: saved with the scene) and §6 (STATE.md #121: hung fixed lights focused on the stage).
+- **Status:** accepted. See STATE.md #42; amended in §5 (STATE.md #113: saved with the scene) and §6 (STATE.md #121: hung fixed lights focused on the stage; #123: decks already on the stage).
 - **Related:**
   - ADR 0005 §2 and ADR 0007 §4 (spans and drawn paths: the truss lines become `AStageSpanActor` paths).
   - ADR 0003 and ADR 0004 §3.3 (undo history, `FStageBatchCommand`), ADR 0010 (rules decide undo).
@@ -165,7 +165,14 @@ Rollback: stop writing `"sketch"` (and the session binding); v13 files still loa
   - fixtures standing on a deck or the floor.
 - **Where it applies:** a photo imported into the sketch becomes strokes and gets the same rule. Build from Photo (Vision, `StageVisionBom`) places its own hung fixtures and still hangs them straight; this is a follow-up.
 
-**Not done:** decks already on the stage are not considered, only the ones drawn in the sketch, because the generator sees only the sketch. A sketch of truss alone over an existing stage still hangs straight; this is a follow-up.
+**Not done (closed in STATE.md #123):** decks already on the stage were not considered, only the ones drawn in the sketch, because the generator saw only the sketch. A sketch of truss alone over an existing stage hung straight.
+
+**Decks already on the stage (STATE.md #123, 2026-11-27):**
+- **Measured before** (`-game` `Sketch123Before`, Concert template with a sketch of one truss line at X −1400, 7 m, in front of the deck X −1100..700, and two pars on it, no deck drawn): both pars hung at (−1400, ±300, 700) with the plain hang, pointing straight down at the audience floor.
+- **Decision:** `UStageSessionSubsystem::GetPerformanceArea()` (read-only; the box over every placed deck's top, corners in world space) is the one source for "where the stage is". The assistant's runner uses it instead of its own copy. `FStageSketchBuildRules::StageArea` carries it into the still pure generator, which joins it with the drawn decks, so a drawn extension beside a built deck moves the focus to their joint centre. `UStageSketchSubsystem::MakePlan` fills it, so the window's "Will build" preview and GENERATE agree.
+- **Alternative rejected:** giving the generator the session or actors. It stays pure and deterministic, so the area is passed in as a value.
+- **Verified:** `Sketch.HungFocus` (+5 checks) and the new world test `Sketch.StageArea` (an empty stage has none; a placed deck's top at its height; a moved deck moves it; truss alone is none). Two mutations caught. `-game` `Sketch123After`: the sketched pars and the assistant's "front truss" pars all beam along (0.941, 0, −0.337), 70.3° from straight down, onto X −200, Z 270.
+- **Still open:** Build from Photo places its own hung fixtures straight (Vision).
 
 **Verified:**
 - **Test `StageCraft.Sketch.HungFocus`:**

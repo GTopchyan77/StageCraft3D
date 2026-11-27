@@ -11446,7 +11446,7 @@ All times in ms.
   - present as the control: "none is in the middle", "middle_truss", "counted from the front".
 - **Not verified:** the online model choosing truss_run live (the schema is tested); typing in the panel by hand.
 
-**Commit:** uncommitted (working tree).
+**Commit:** `d7b0615`.
 
 **Known issues / follow-ups**
 - **Gevor:** on a stage with three truss runs, ask "hang 2 pars on the middle truss" and "hang 2 spots on truss 3". On the Concert stage (two runs), "middle truss" should be refused, naming truss 1 or 2.
@@ -11456,4 +11456,70 @@ All times in ms.
   - moving-head home focus and blinders towards the audience;
   - Sketch focus on decks already on the stage;
   - the restored-conversation divider and CLEAR prompt.
+- The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #123 — Sketch-hung fixed lights focus on the decks already on the stage (2026-11-27)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked for the next self-contained item after #122. The pick is the #121 follow-up "Sketch focus on decks already on the stage".
+- **Why this one:** the usual workflow is drawing truss over a stage that is already built, and that hung every fixed light straight down. The other candidates were left open:
+  - blinders towards the audience;
+  - the #120 divider and CLEAR prompt (cosmetic);
+  - the Cue timeline (a new panel).
+- **Checked first:**
+  - #122 is committed as `d7b0615` (recorded above).
+  - `StageSketchGenerator::PlanFixture` built its focus box only from `FPlannedDeck`, the decks drawn in the sketch.
+  - The assistant's runner had its own `GatherPerformanceArea(Session)` in an anonymous namespace, so the two paths could not share it.
+  - `UStageSketchSubsystem::MakePlan` (used by GENERATE, the console and the canvas's "Will build" preview) passed no stage information.
+  - Build from Photo (Vision) builds its decks and truss through the generator but places its own fixtures, so it is not affected.
+- **Measured before** (`-game` `Sketch123Before`):
+  - Setup: the Concert template plus a scene sketch of one truss line in front of the deck (X −1400, Y −600..600, 7 m, deck X −1100..700, top 120) and two LED pars on it, no deck drawn.
+  - GENERATE hung both pars at (−1400, ±300, 700) with the plain hang (quaternion (−1, 0, 0, 0)), pointing straight down at the audience floor.
+  - A first attempt had the line at X −1500. The generator snaps truss-tool points to the 2 m section length, so the truss was built at X −1400, beyond the 75 cm attach distance, and the pars stood on the floor. The canvas snaps as you click, so this was an artefact of a hand-written file, not a product bug.
+- **Change:**
+  - `UStageSessionSubsystem::GetPerformanceArea()` (read-only): the world box over every placed deck's top, outline corners transformed by the deck's actor transform, at its deck height; not valid without a deck. The session owns the placed items, so this is the one source for "where the stage is". The runner's private copy was removed (and its now unused `StageDeckActor.h` include).
+  - `FStageSketchBuildRules::StageArea` (`FBox`, default not valid). The generator stays pure: it starts its focus box from `StageArea` and adds the drawn decks, so a drawn extension beside a built deck focuses on their joint centre.
+  - `UStageSketchSubsystem::MakePlan` fills `StageArea` from the session, so the preview and GENERATE agree.
+
+**Files**
+- `Source/ModularSceneBuilder/Public/Subsystems/StageSessionSubsystem.h`, `Private/Subsystems/StageSessionSubsystem.cpp` (`GetPerformanceArea`)
+- `Source/ModularSceneBuilder/Public/Sketch/StageSketchGenerator.h` (`StageArea`), `Private/Sketch/StageSketchGenerator.cpp` (focus box)
+- `Source/ModularSceneBuilder/Private/Sketch/StageSketchSubsystem.cpp` (`MakePlan`)
+- `Source/ModularSceneBuilder/Private/AI/StageAICommandRunner.cpp` (uses the session query; private copy and include removed)
+- Tests: `Private/Sketch/Tests/StageSketchTests.cpp` (`Sketch.HungFocus` +5 checks), `Private/Sketch/Tests/StageSketchWorldTests.cpp` (new `StageCraft.Sketch.StageArea`)
+- `Docs/ADR/0015-sketch-to-stage.md` (status, §6 "Decks already on the stage"), `Docs/ADR/0016-ai-assistant.md` (§8 focus line), `Docs/CURRENT_SYSTEMS.md` (Sketch row), `tasks/todo.md` (Phase 67), `STATE.md` (#122 commit, this entry)
+- No Blueprint, asset, map or ini file.
+
+**Verification**
+- **`Sketch.HungFocus` (pure):**
+  - Truss and pars without a drawn deck over a built 120 cm deck (X −1000..600) aim along (400, 0, −430) and (−600, 0, −430), exactly as when the deck is drawn.
+  - A built deck at 200 cm gives (400, 0, −350).
+  - A drawn deck plus a built extension at X 600..1400 gives (800, 0, −430), their joint centre.
+  - Moving heads over the built stage hang straight; no deck drawn or built hangs straight.
+- **`Sketch.StageArea` (world):**
+  - an empty stage has no area;
+  - a deck placed through the spawn system gives (0, 0, 80)..(400, 200, 80);
+  - moving the deck 10 m moves the area;
+  - after the deck is destroyed, truss alone gives no area.
+- **Mutations** (applied together, then reverted; `grep MUTATION` is clean):
+  - the generator ignoring `StageArea` fails the 4 built-stage checks;
+  - the session reading the outline without the actor transform fails "its outline at its height" and "a moved deck moves the area".
+- **Suites:** `StageCraft.Sketch` 12/12, `StageCraft.AI` 19/19; full `RunAutomation.ps1 -Filter StageCraft -NullRHI` 326/326, user data unchanged (181 files).
+- **`-game` `Sketch123After`** (same scene):
+  - GENERATE hung both sketched pars at (−1400, ±300, 700) with beam (0.941, 0, −0.337), 70.3° from straight down, onto X −200, Z 270 (the deck's centre in depth, 150 cm above its top).
+  - "hang 2 pars on the front truss" then went to the sketched run, now the most downstage, at Y ±400 with the same beam. The assistant and the Sketch window agree.
+  - The temporary scene file was removed after the runs. Logs `%TEMP%/StageCraftRuns/Sketch123Before|After/game.log`.
+- **Builds:** Editor Development, Game Development and Game Shipping succeeded with no warnings. The Shipping exe (11:28) was built after the last source edit.
+- **Shipping scan** (ASCII and UTF-16 at both alignments):
+  - absent: "StageArea", the test messages ("Over the built stage", "A moved deck moves the area"), "MUTATION", `StageCraft.Sketch.Generate`, `StageCraft.Assistant.Ask`;
+  - present as the control: "spread along it and focused on the stage" and "Will build: {0}".
+- **Not verified:** a person drawing it with the mouse in the Sketch window.
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **Gevor:** on the Concert stage open the Sketch window, choose an LED par, draw a truss line in front of the stage and put fixtures on it, then GENERATE. They should point at the stage, not the floor.
+- A 70° tilt from a far front-of-house truss is what the rule gives; real rigs might use profiles there. The focus rule is unchanged.
+- Build from Photo (Vision) still hangs its fixtures straight; moving-head home focus and blinders towards the audience remain open.
+- The #120 restored-conversation divider and CLEAR prompt; the Cue timeline.
 - The Obsidian vault on S: is still unreachable, so there is no session log.

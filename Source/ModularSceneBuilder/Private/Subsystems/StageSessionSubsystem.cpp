@@ -3,6 +3,7 @@
 #include "Subsystems/StageSessionSubsystem.h"
 
 #include "Actors/ModularBaseActor.h"
+#include "Actors/StageDeckActor.h"
 #include "Data/BaseItemData.h"
 #include "Engine/World.h"
 #include "Environment/StageEnvironmentSubsystem.h"
@@ -185,6 +186,22 @@ TArray<AModularBaseActor*> UStageSessionSubsystem::GetPlacedItems() const
 		}
 	}
 	return Result;
+}
+
+FBox UStageSessionSubsystem::GetPerformanceArea() const
+{
+	FBox Area(ForceInit);
+	for (const TWeakObjectPtr<AModularBaseActor>& Item : Items)
+	{
+		if (const AStageDeckActor* Deck = Cast<AStageDeckActor>(Item.Get()))
+		{
+			for (const FVector2D& Corner : Deck->GetOutline())
+			{
+				Area += Deck->GetActorTransform().TransformPosition(FVector(Corner, Deck->GetDeckHeight()));
+			}
+		}
+	}
+	return Area;
 }
 
 AModularBaseActor* UStageSessionSubsystem::FindItemById(const FGuid& InstanceId) const

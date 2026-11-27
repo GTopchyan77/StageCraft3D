@@ -58,6 +58,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "StageCraft|Session")
 	TArray<class AModularBaseActor*> GetPlacedItems() const;
 
+	/**
+	 * The performance area: the world box over the top surface of every stage deck placed (corners at the deck height). Hung fixed
+	 * lights are focused into it (StageRigFocus, Docs/ADR/0016 §8, ADR 0015 §6). Not valid when the stage has no deck. Read-only.
+	 */
+	FBox GetPerformanceArea() const;
+
 	/** The live placed item with this instance id (AModularBaseActor::GetInstanceId), or null. */
 	class AModularBaseActor* FindItemById(const FGuid& InstanceId) const;
 

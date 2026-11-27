@@ -22,6 +22,12 @@ struct FStageSketchBuildRules
 	/** A fixture marker this close (cm, horizontally) to a planned truss hangs from it. */
 	double TrussAttachDistance = 75.0;
 
+	/**
+	 * The decks already on the stage (UStageSessionSubsystem::GetPerformanceArea; not valid for none). Hung fixed lights focus on it
+	 * together with the decks drawn in the sketch, so truss sketched over an existing stage lights it (Docs/ADR/0015 §6).
+	 */
+	FBox StageArea = FBox(ForceInit);
+
 	/** Null means the catalog has none: strokes of that element are skipped with a warning. */
 	class UStageDeckData* DeckItem = nullptr;
 	class UStageSpanData* TrussItem = nullptr;

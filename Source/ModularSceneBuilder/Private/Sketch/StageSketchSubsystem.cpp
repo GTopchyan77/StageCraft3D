@@ -20,6 +20,7 @@
 #include "Sketch/StageSketchMath.h"
 #include "Sketch/StageSketchVisionBackend.h"
 #include "Subsystems/StageItemSubsystem.h"
+#include "Subsystems/StageSessionSubsystem.h"
 #include "Tasks/Task.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StageSketchSubsystem)
@@ -271,6 +272,10 @@ FStageSketchBuildPlan UStageSketchSubsystem::MakePlan() const
 	Rules.DeckItem = Cast<UStageDeckData>(GetItem(EStageSketchElement::Deck));
 	Rules.TrussItem = Cast<UStageSpanData>(GetItem(EStageSketchElement::Truss));
 	Rules.FixtureItem = GetItem(EStageSketchElement::Fixture);
+	if (const UStageSessionSubsystem* Session = UWorld::GetSubsystem<UStageSessionSubsystem>(GetWorld()))
+	{
+		Rules.StageArea = Session->GetPerformanceArea();
+	}
 	return StageSketchGenerator::BuildPlan(Strokes, Rules);
 }
 

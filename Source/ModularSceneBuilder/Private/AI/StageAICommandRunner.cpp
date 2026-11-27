@@ -5,7 +5,6 @@
 #include "Actors/LightingFixtureActor.h"
 #include "Actors/ModularBaseActor.h"
 #include "Actors/StageArcTrussActor.h"
-#include "Actors/StageDeckActor.h"
 #include "Actors/StageSpanActor.h"
 #include "AI/StageAICommandParser.h"
 #include "AI/StageAICommandSubsystem.h"
@@ -217,23 +216,6 @@ namespace StageAICommandRunner
 			return false;
 		}
 
-		/** The performance area: the world box over every stage deck's top surface. Not valid when the stage has no deck. */
-		FBox GatherPerformanceArea(const UStageSessionSubsystem& Session)
-		{
-			FBox Area(ForceInit);
-			for (const AModularBaseActor* Placed : Session.GetPlacedItems())
-			{
-				if (const AStageDeckActor* Deck = Cast<AStageDeckActor>(Placed))
-				{
-					for (const FVector2D& Corner : Deck->GetOutline())
-					{
-						Area += Deck->GetActorTransform().TransformPosition(FVector(Corner, Deck->GetDeckHeight()));
-					}
-				}
-			}
-			return Area;
-		}
-
 		FText FormatCue(float Number)
 		{
 			FNumberFormattingOptions Format;
@@ -305,7 +287,7 @@ namespace StageAICommandRunner
 					return Refused(Session ? Refusal : Pick(Language, LOCTEXT("NoSession", "There is no stage session in this level."), INVTEXT("Այս մակարդակում բեմի նիստ չկա։")));
 				}
 				// Fixed front and back lights are focused at the performers; without a deck there is no stage to focus on and they hang straight.
-				const FBox Area = StageRigFocus::IsFocusedAtStage(Item) ? GatherPerformanceArea(*Session) : FBox(ForceInit);
+				const FBox Area = StageRigFocus::IsFocusedAtStage(Item) ? Session->GetPerformanceArea() : FBox(ForceInit);
 				bool bFocused = false;
 				Plan.FixtureItem = Item;
 				for (const FTransform& Transform : Transforms)

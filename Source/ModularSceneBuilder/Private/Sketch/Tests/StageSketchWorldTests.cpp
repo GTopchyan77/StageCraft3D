@@ -313,4 +313,52 @@ bool FStageSketchSceneStateTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStageSketchStageAreaTest, "StageCraft.Sketch.StageArea", StageSketchWorldTests::Flags)
+
+bool FStageSketchStageAreaTest::RunTest(const FString& Parameters)
+{
+	using namespace StageSketchWorldTests;
+
+	// The performance area hung fixed lights focus on (UStageSessionSubsystem::GetPerformanceArea, ADR 0015 section 6): read from the
+	// decks really placed, so the Sketch window and the assistant aim at the same stage.
+	FScopedStage Stage;
+	if (!TestNotNull(TEXT("Spawn system"), Stage.Spawner) || !TestNotNull(TEXT("Session"), Stage.Session))
+	{
+		return false;
+	}
+	TestFalse(TEXT("An empty stage has no performance area"), Stage.Session->GetPerformanceArea().IsValid != 0);
+
+	UStageDeckData* DeckItem = NewObject<UStageDeckData>(GetTransientPackage());
+	DeckItem->DisplayName = FText::FromString(TEXT("Test Deck"));
+	UStageSpanData* TrussItem = NewObject<UStageSpanData>(GetTransientPackage());
+	TrussItem->DisplayName = FText::FromString(TEXT("Test Truss"));
+	TrussItem->SegmentLength = 200.f;
+	FStageSketchBuildRules Rules;
+	Rules.DeckItem = DeckItem;
+	Rules.TrussItem = TrussItem;
+	const FStageSketchBuildPlan Plan = StageSketchGenerator::BuildPlan({
+		MakeStroke(EStageSketchStrokeKind::Shape, { FVector2D(0, 0), FVector2D(400, 0), FVector2D(400, 200), FVector2D(0, 200) }, true),
+		MakeStroke(EStageSketchStrokeKind::Truss, { FVector2D(0, -600), FVector2D(800, -600) }) }, Rules);
+	const FStageSketchBuildOutcome Outcome = StageSketchBuilder::Execute(Plan, *Stage.Spawner, &Allow);
+	if (!TestTrue(TEXT("Deck and truss placed"), Outcome.IsSuccess() && Stage.CountPlaced() == 2))
+	{
+		return false;
+	}
+
+	const FBox Area = Stage.Session->GetPerformanceArea();
+	TestTrue(TEXT("The deck's top: its outline at its height (80 cm)"), Area.IsValid != 0
+		&& Area.Min.Equals(FVector(0.0, 0.0, 80.0)) && Area.Max.Equals(FVector(400.0, 200.0, 80.0)));
+
+	// Moving the deck moves the area: the corners are read in world space, not from the drawn outline.
+	AStageDeckActor* Deck = Stage.FindFirst<AStageDeckActor>();
+	if (TestNotNull(TEXT("A deck actor"), Deck))
+	{
+		Deck->SetActorLocation(Deck->GetActorLocation() + FVector(1000.0, 0.0, 0.0));
+		TestTrue(TEXT("A moved deck moves the area"), Stage.Session->GetPerformanceArea().Min.Equals(FVector(1000.0, 0.0, 80.0)));
+		Deck->Destroy();
+		TestFalse(TEXT("Truss alone is no performance area"), Stage.Session->GetPerformanceArea().IsValid != 0);
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

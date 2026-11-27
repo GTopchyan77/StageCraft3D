@@ -414,11 +414,12 @@ bool FStageSketchHungFocusTest::RunTest(const FString& Parameters)
 	const FStageSketchStroke BackMarker = MakeStroke(EStageSketchStrokeKind::Fixture, { FVector2D(410, 200) });
 	const FStageSketchStroke DeckMarker = MakeStroke(EStageSketchStrokeKind::Fixture, { FVector2D(0, 0) });
 
-	const auto Plan = [&Items](UBaseItemData* Fixture, TArray<FStageSketchStroke> Strokes)
+	const auto Plan = [&Items](UBaseItemData* Fixture, TArray<FStageSketchStroke> Strokes, const FBox& StageArea = FBox(ForceInit))
 	{
 		FStageSketchBuildRules Rules = Items.MakeRules();
 		Rules.TrussHeight = 700.0;
 		Rules.FixtureItem = Fixture;
+		Rules.StageArea = StageArea;
 		return StageSketchGenerator::BuildPlan(Strokes, Rules);
 	};
 	const auto Beam = [](const FStageSketchFixturePlan& Fixture) { return Fixture.Transform.GetRotation().RotateVector(FVector::UpVector); };
@@ -447,7 +448,24 @@ bool FStageSketchHungFocusTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Moving heads hang straight (pan / tilt aims them)"), HangsStraight(Plan(Mover, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker })));
 	TestTrue(TEXT("Blinders hang straight (the designer turns them)"), HangsStraight(Plan(Blinder, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker })));
 	TestTrue(TEXT("Not a lighting fixture: straight"), HangsStraight(Plan(Items.Fixture, { Deck, FrontTruss, BackTruss, FrontMarker, BackMarker })));
-	TestTrue(TEXT("No deck drawn: nothing to focus on, straight"), HangsStraight(Plan(Par, { FrontTruss, BackTruss, FrontMarker, BackMarker })));
+	TestTrue(TEXT("No deck drawn or on the stage: nothing to focus on, straight"), HangsStraight(Plan(Par, { FrontTruss, BackTruss, FrontMarker, BackMarker })));
+
+	// Truss sketched over a stage that is already built (section 6, STATE.md #123): the decks on the stage are the performance area.
+	const FBox Built(FVector(-1000.0, -800.0, 120.0), FVector(600.0, 800.0, 120.0));
+	const FStageSketchBuildPlan OverStage = Plan(Par, { FrontTruss, BackTruss, FrontMarker, BackMarker }, Built);
+	if (TestEqual(TEXT("Over the built stage: two hung"), OverStage.Fixtures.Num(), 2))
+	{
+		TestTrue(TEXT("Over the built stage: front par focused as if the deck were drawn"), Beam(OverStage.Fixtures[0]).Equals(FVector(400.0, 0.0, -430.0).GetSafeNormal(), 1.e-4));
+		TestTrue(TEXT("Over the built stage: back par too"), Beam(OverStage.Fixtures[1]).Equals(FVector(-600.0, 0.0, -430.0).GetSafeNormal(), 1.e-4));
+	}
+	const FStageSketchBuildPlan Higher = Plan(Par, { FrontTruss, FrontMarker }, FBox(FVector(-1000.0, -800.0, 200.0), FVector(600.0, 800.0, 200.0)));
+	TestTrue(TEXT("A higher built deck: focused a face above its top"), Higher.Fixtures.Num() == 1
+		&& Beam(Higher.Fixtures[0]).Equals(FVector(400.0, 0.0, -350.0).GetSafeNormal(), 1.e-4));
+	// A drawn extension beside the built deck: the area is both, so the focus moves to their joint centre (X 200).
+	const FStageSketchBuildPlan Extended = Plan(Par, { Deck, FrontTruss, FrontMarker }, FBox(FVector(600.0, -800.0, 120.0), FVector(1400.0, 800.0, 120.0)));
+	TestTrue(TEXT("Drawn and built decks together: focused at their joint centre"), Extended.Fixtures.Num() == 1
+		&& Beam(Extended.Fixtures[0]).Equals(FVector(800.0, 0.0, -430.0).GetSafeNormal(), 1.e-4));
+	TestTrue(TEXT("Moving heads over the built stage still hang straight"), HangsStraight(Plan(Mover, { FrontTruss, BackTruss, FrontMarker, BackMarker }, Built)));
 	return true;
 }
 

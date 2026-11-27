@@ -193,8 +193,8 @@ namespace StageSketchGenerator
 			{
 				Planned.Mount = EStageSketchFixtureMount::Truss;
 				// Hung under the truss, clamped to its bottom chord: upside down, and a fixed front or back light focused on the decks
-				// drawn with it as the assistant hangs one (Docs/ADR/0015 §6).
-				FBox Area(ForceInit);
+				// drawn with it and those already on the stage, as the assistant hangs one (Docs/ADR/0015 §6).
+				FBox Area = Rules.StageArea;
 				for (const FPlannedDeck& Deck : Decks)
 				{
 					for (const FVector2D& Corner : Deck.Outline)
