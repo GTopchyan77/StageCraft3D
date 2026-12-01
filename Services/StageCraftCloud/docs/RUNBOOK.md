@@ -1,6 +1,7 @@
 # StageCraft Cloud runbook
 
-Operations for the service in `Services/StageCraftCloud` (ADR 0032). Nothing is deployed yet; this is the plan for when it is.
+Operations for the service in `Services/StageCraftCloud` (ADR 0032). It runs today as a staging deployment on a developer machine (§2.1).
+Nothing is deployed to AWS yet: that needs the decisions in §1 and the accounts in §4.
 
 ## 1. Decisions Gevor must make first (ADR 0032 §2)
 
@@ -22,6 +23,37 @@ npm ci && npm start          # SQLite, dev sign-in, fake payments; see README.md
 npm test                     # SQLite
 npm run test:pg              # Postgres 16 in Docker
 ```
+
+## 2.1 Staging on one computer (Docker; STATE.md #132)
+
+The production image and the production steps, on `http://127.0.0.1:8088`: Postgres 16, the migration as a one-shot container before
+the API (as the Kubernetes Job; `MIGRATE_ON_START=false`), a read-only root filesystem, the unprivileged `node` user, no capabilities,
+`/readyz` as the container health check. What is not production, because production refuses to start without them: development
+sign-in (type any name on the verify page), the fake payment provider (a Pay button that sends a signed webhook as Stripe would) and
+the local blob store on a Docker volume. Sales are not held (`PAYOUT_HOLD_DAYS=0`) so a payout can be tested at once.
+
+Development sign-in lets anyone act as any account, so the port is published on 127.0.0.1 only. Never forward it to a network.
+
+```powershell
+# Deploy or redeploy (builds the image from the working tree, tagged with the commit; keeps the data):
+powershell -ExecutionPolicy Bypass -File Scripts\Deploy\DeployCloudStaging.ps1     # -Port 8088, -Reset wipes the data, -Down stops
+# Full end to end against it, the UE client included (the editor of this project must be closed):
+powershell -ExecutionPolicy Bypass -File Scripts\Tests\RunCloudEndToEnd.ps1 -BaseUrl http://127.0.0.1:8088
+```
+
+- **Secrets:** the first deploy writes `deploy/staging/.env` (git-ignored) with a random Postgres password and blob URL secret;
+  redeploys keep them, `-Reset` replaces them.
+- **Health:** `GET /healthz` (process up) and `GET /readyz` (database reachable) both 200; the deploy script checks them from the host.
+  `docker compose --project-directory Services/StageCraftCloud/deploy/staging ps` shows `api` healthy, `migrate` and `blobs-init` exited 0.
+- **Connect the game:** start it with `-ini:Game:[/Script/ModularSceneBuilder.StageCloudSubsystem]:BaseUrl=http://127.0.0.1:8088`, or set
+  `BaseUrl` under that section in `Saved/Config/WindowsEditor/Game.ini` (http is accepted only for 127.0.0.1 / localhost).
+- **Admin:** sign in once, then `docker compose --project-directory Services/StageCraftCloud/deploy/staging exec api node src/cli.ts grant-admin <accountId>`
+  (`GET /v1/me` shows the id).
+- **Logs:** `docker compose --project-directory Services/StageCraftCloud/deploy/staging logs -f api` (JSON lines; no tokens, no connection strings).
+- **Ledger self-check:** `docker compose --project-directory Services/StageCraftCloud/deploy/staging exec postgres psql -U stagecraft -d stagecraft -c "SELECT currency, SUM(amount) FROM journal_lines GROUP BY currency;"` must be 0 per currency.
+- **Updating a listing:** the service has no in-place update. A new version is a new package (new id) published and approved, and
+  the author unpublishes the old one; owners keep downloading the version they bought. Re-uploading an existing package id is
+  refused with `409 AlreadyExists`.
 
 ## 3. Stripe test mode end to end (on a developer machine)
 

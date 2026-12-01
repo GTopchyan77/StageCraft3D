@@ -45,6 +45,9 @@ data:
   S3_REGION: <REGION>
   S3_BUCKET: stagecraft-cloud-packages
   DOWNLOAD_URL_TTL_SECONDS: "300"
+  # StageCraft Pro plans: recurring Stripe Price ids. A plan left out is simply not offered.
+  # PRO_PRICE_MONTHLY: price_...
+  # PRO_PRICE_YEARLY: price_...
 ---
 # Secrets come from AWS Secrets Manager (secret "stagecraft/cloud", a JSON object) through External Secrets.
 apiVersion: external-secrets.io/v1beta1
@@ -73,6 +76,11 @@ spec:
       remoteRef: { key: stagecraft/cloud, property: OIDC_CLIENT_ID }
     - secretKey: OIDC_CLIENT_SECRET
       remoteRef: { key: stagecraft/cloud, property: OIDC_CLIENT_SECRET }
+    # StageCraft Pro licence signing (ADR 0034 §17): production refuses to start without them (config.ts), so they are not optional.
+    - secretKey: LICENCE_KEY_ID
+      remoteRef: { key: stagecraft/cloud, property: LICENCE_KEY_ID }
+    - secretKey: LICENCE_SIGNING_KEY
+      remoteRef: { key: stagecraft/cloud, property: LICENCE_SIGNING_KEY }
 ---
 # Migrations run once per release, before the Deployment rolls (docs/RUNBOOK.md, "Deploy"). Delete the finished Job before the
 # next release, or let ttlSecondsAfterFinished remove it.

@@ -1,0 +1,94 @@
+# StageCraft Cloud staging on one computer (STATE.md #132, docs/RUNBOOK.md §2.1). The same image and the same steps as the EKS
+# deployment (deploy/k8s): Postgres 16, a one-shot migration before the API starts, a read-only root filesystem, an unprivileged user,
+# the /healthz and /readyz probes. What is not production: development sign-in (type any name), the fake payment provider and the
+# local blob store, because production refuses to start without a real identity provider, Stripe keys and S3 (src/config.ts).
+#
+# Development sign-in lets anyone act as anyone, so the port is published on 127.0.0.1 only. Never expose it to a network.
+# Start, stop and reset with Scripts/Deploy/DeployCloudStaging.ps1; it writes .env (random Postgres password and blob URL secret).
+name: stagecraft-cloud-staging
+
+x-cloud-env: &cloud-env
+  NODE_ENV: development
+  PORT: "8080"
+  PUBLIC_BASE_URL: http://127.0.0.1:${STAGECRAFT_CLOUD_PORT:-8088}
+  LOG_LEVEL: info
+  TRUST_PROXY_HOPS: "0"
+  MIGRATE_ON_START: "false"
+  DATABASE_URL: postgres://stagecraft:${POSTGRES_PASSWORD:?run Scripts/Deploy/DeployCloudStaging.ps1}@postgres:5432/stagecraft
+  DATABASE_MAX_CONNECTIONS: "10"
+  AUTH_MODE: dev
+  PAYMENT_PROVIDER: fake
+  SETTLEMENT_CURRENCIES: USD
+  SELLER_SHARE_BPS: "8500"
+  # Production holds sales 14 days; 0 lets a tester run a payout right after a purchase.
+  PAYOUT_HOLD_DAYS: "0"
+  PAYOUT_MINIMUM_MINOR: "100"
+  BLOB_STORE: local
+  BLOB_LOCAL_DIR: /data/blobs
+  BLOB_URL_SECRET: ${BLOB_URL_SECRET:?run Scripts/Deploy/DeployCloudStaging.ps1}
+  DOWNLOAD_URL_TTL_SECONDS: "300"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: stagecraft
+      POSTGRES_USER: stagecraft
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run Scripts/Deploy/DeployCloudStaging.ps1}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stagecraft -d stagecraft"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  # A new named volume is owned by root; the API runs as "node" (uid 1000) on a read-only root filesystem, so the blob folder is
+  # handed to it once before the API starts.
+  blobs-init:
+    image: ${STAGECRAFT_CLOUD_IMAGE:-stagecraft-cloud:staging}
+    user: root
+    entrypoint: ["sh", "-c", "mkdir -p /data/blobs && chown -R node:node /data"]
+    volumes:
+      - blobs:/data
+    restart: "no"
+
+  # The Kubernetes migration Job: the only migrator, run once per deploy before the API (MIGRATE_ON_START=false).
+  migrate:
+    image: ${STAGECRAFT_CLOUD_IMAGE:-stagecraft-cloud:staging}
+    command: ["node", "src/cli.ts", "migrate"]
+    environment: *cloud-env
+    read_only: true
+    tmpfs: [/tmp]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    image: ${STAGECRAFT_CLOUD_IMAGE:-stagecraft-cloud:staging}
+    environment: *cloud-env
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - blobs:/data
+    ports:
+      - "127.0.0.1:${STAGECRAFT_CLOUD_PORT:-8088}:8080"
+    # Long polls last up to 25 s; SIGTERM closes the listener and waits for them (as terminationGracePeriodSeconds in k8s).
+    stop_grace_period: 40s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/readyz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 6
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      blobs-init: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+volumes:
+  postgres:
+  blobs:

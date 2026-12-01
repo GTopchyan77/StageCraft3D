@@ -21,3 +21,4 @@ node_modules/
 # StageCraft Cloud local data (Services/StageCraftCloud)
 Services/StageCraftCloud/data/
 Services/StageCraftCloud/.env
+Services/StageCraftCloud/deploy/staging/.env

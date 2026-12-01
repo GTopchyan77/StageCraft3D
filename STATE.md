@@ -12035,10 +12035,89 @@ All times in ms.
   - the online model's replies (the note comes from the runner, so it is the same for either model);
   - pressing CLEAR afterwards by mouse.
 
-**Commit:** uncommitted (working tree). STATE #130 carries `65c2a4a`.
+**Commit:** `ea9cfef`. STATE #130 carries `65c2a4a`.
 
 **Known issues / follow-ups**
 - **Gevor:** set a moving head's pan in the programmer, ask "focus the moving heads on the stage", read the reply, press CLEAR and watch the heads move.
 - A playback fader under a programmer value is not seen: only the main cue list's tracked value is checked. The note says "pan / tilt" without naming which of the two is held.
 - Blinders, strobes and bars are still never turned to the stage (from #130).
+- The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #132 — StageCraft Cloud staging deployment, verified end to end with the game (2026-12-01)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked for a complete, working deployment of `Services/StageCraftCloud` and an end-to-end check of publish, update, unpublish, buy, sell and the StageCraft client connection (`[StageCloudSubsystem] BaseUrl`), so it can be tested live.
+- **What can be deployed today:**
+  - This computer has no AWS credentials (`aws sts get-caller-identity`: NoCredentials) and no Kubernetes context.
+  - Production mode refuses to start without a real identity provider, Stripe keys and S3 (`src/config.ts`), and those are Gevor's decisions D1-D7 (RUNBOOK §1).
+  - So the deployment is a **staging deployment on this computer**: the production image, run the way `deploy/k8s` runs it. Only sign-in, payments and blob storage are the development ones.
+- **Found and fixed: the EKS manifest could never start.**
+  - Production requires `LICENCE_KEY_ID` / `LICENCE_SIGNING_KEY` (StageCraft Pro, ADR 0034 §17). RUNBOOK §4 puts them in the Secrets Manager secret, but the ExternalSecret in `deploy/k8s/stagecraft-cloud.yaml` never mapped them.
+  - Measured: the image started with exactly the manifest's ConfigMap and secret keys exited with code 2: "LICENCE_KEY_ID is required ... LICENCE_SIGNING_KEY is required".
+  - Fixed: the ExternalSecret maps both. Commented `PRO_PRICE_MONTHLY` / `PRO_PRICE_YEARLY` lines were added to the ConfigMap; a plan without a Price is not offered.
+  - After the fix, the same production environment plus a generated key (`make-licence-key.ts`, never printed or stored) logs "StageCraft Cloud listening" with nodeEnv production, oidc, stripe and s3, and `/healthz` returns 200.
+- **Staging deployment** (`Services/StageCraftCloud/deploy/staging/compose.yaml`, project `stagecraft-cloud-staging`):
+  - postgres:16-alpine on a volume, with a `pg_isready` health check;
+  - `blobs-init`: a named volume is owned by root, so the blob folder is handed to uid 1000 once;
+  - `migrate`: `node src/cli.ts migrate` as a one-shot container (the k8s Job), with `MIGRATE_ON_START=false`;
+  - `api`: read-only root filesystem, tmpfs `/tmp`, `cap_drop ALL`, `no-new-privileges`, a 40 s stop grace (long polls), and `/readyz` as the health check;
+  - published on **127.0.0.1:8088 only**, because development sign-in lets anyone act as anyone;
+  - `PAYOUT_HOLD_DAYS=0`, so a payout can be tested right after a sale.
+- **`Scripts/Deploy/DeployCloudStaging.ps1`** (`-Port`, `-Reset`, `-Down`, `-SkipBuild`):
+  - builds `stagecraft-cloud:<commit>[-dirty]`;
+  - writes `deploy/staging/.env` (git-ignored) with a random Postgres password and blob URL secret, and keeps them on redeploy;
+  - runs `docker compose up --wait`, checks `/healthz` and `/readyz` from the host;
+  - prints the game's BaseUrl line, the grant-admin and logs commands, and the verify command.
+- **`Scripts/Tests/RunCloudEndToEnd.ps1`** extended:
+  - **Server:** `-BaseUrl` uses a running deployment (admin granted with `docker compose exec api`); without it, the old local SQLite server starts, now with `PAYOUT_HOLD_DAYS=0`.
+  - **Repeatable:** every run has its own tag, accounts and titles, and checks the books by difference, so it repeats against a long-lived server. At the end it unpublishes its last listing.
+  - **Game, new:** saves a scene and publishes it free (the browser job approves it as the admin), buys the paid listing found by searching its title, then unpublishes its own listing.
+  - **HTTP, new:**
+    - update: v2 is published and approved, the v1 bytes re-uploaded give `409 AlreadyExists`, the author unpublishes v1, and only v2 is listed;
+    - another account's unpublish gives `403 NotYours`;
+    - the buyer downloads the unpublished v1 byte for byte (SHA-256);
+    - a stranger gets `404 NotFound` for v1 and `403 NotOwned` for v2;
+    - the seller sees one sale; the payout run pays 1275; the balance shows pending 0, available 0, paidOut 1275.
+- `scripts/make-dev-package.ts` takes an optional title.
+- **Update has no API of its own:** the service has no in-place listing update. A new version is a new package; the author unpublishes the old one, and owners keep it. Documented in RUNBOOK §2.1, not changed (it would be an ADR 0032 change).
+
+**Files**
+- `Services/StageCraftCloud/deploy/k8s/stagecraft-cloud.yaml` (ExternalSecret licence keys, Pro price lines)
+- `Services/StageCraftCloud/deploy/staging/compose.yaml` (new)
+- `Scripts/Deploy/DeployCloudStaging.ps1` (new)
+- `Scripts/Tests/RunCloudEndToEnd.ps1`, `Services/StageCraftCloud/scripts/make-dev-package.ts`
+- `Services/StageCraftCloud/docs/RUNBOOK.md` (intro, new §2.1), `.gitignore` (`deploy/staging/.env`), `STATE.md` (#131 hash, this entry)
+- No C++, Blueprint, asset, map or game ini change: the game is pointed at the server with `-ini:` on the command line.
+
+**Verification**
+- **Server tests:** `npm test` 85/85 (SQLite); `npm run test:pg` 85/85 (Postgres 16 in Docker).
+- **Image:** `docker build`, 62 MB, user `node`.
+- **Deploy:**
+  - migrations `0001_init`, `0002_subscriptions` applied;
+  - the API logged database postgres, authMode dev, paymentProvider fake, blobStore local, payoutHoldDays 0, and no secrets;
+  - `/healthz` ok, `/readyz` 200.
+- **`RunCloudEndToEnd.ps1 -BaseUrl http://127.0.0.1:8088`:** PASS, 30 checks (run tag r207627, a second run on a server that already held data).
+  - Game: signed in, published `OwnStage…` (the browser approved it), paid through the fake checkout, downloaded and imported, unpublished its own listing, signed out; no session token in the log.
+  - Books: +1500 gross, +1275 seller, +225 platform.
+  - The update, unpublish, permission, download and payout checks above.
+  - The first run (rfbf4a4) had 3 failures, from my own steps list: `'text ' + $Value,` inside `@()` split the value into a step of its own, so Save and Publish got no name. Fixed by interpolation. Its buy, update, payout and download checks passed.
+- **Persistence:** a redeploy (`-SkipBuild`) kept all 5 listings, the second migrate applied nothing, and the run's buyer still downloaded the 2422-byte package from the volume.
+- **Ledger self-check:** `SUM(amount)` per currency is 0 (USD).
+- **Local mode** (`RunCloudEndToEnd.ps1` without `-BaseUrl`, SQLite): PASS, the same 30 checks (run tag r68c873).
+- **Not verified:**
+  - real Stripe (test mode, RUNBOOK §3), a real OIDC provider, real S3, and EKS: there are no credentials on this computer;
+  - the client over https against a public host;
+  - the Marketplace window by mouse (the game was driven by console commands).
+
+**Commit:** uncommitted (working tree). STATE #131 carries `ea9cfef`.
+
+**Known issues / follow-ups**
+- **Gevor, live test:**
+  1. run `Scripts\Deploy\DeployCloudStaging.ps1`;
+  2. start StageCraft with `-ini:Game:[/Script/ModularSceneBuilder.StageCloudSubsystem]:BaseUrl=http://127.0.0.1:8088`;
+  3. sign in (type a name on the page that opens), publish a saved scene, approve it as the admin (grant-admin, then `POST /v1/admin/moderation/<id>`), buy a paid listing from a second account and press Pay, then unpublish.
+- **Going to AWS needs Gevor:** D1-D7 (company and Stripe account, OIDC provider, AWS account / region / domain / certificate), then RUNBOOK §4. Run Stripe test mode first (§3).
+- No moderation UI: approval is an admin API call.
+- No in-place listing update; versions are separate listings.
+- The S3 blob store is still untested against real AWS (RUNBOOK §8).
 - The Obsidian vault on S: is still unreachable, so there is no session log.
