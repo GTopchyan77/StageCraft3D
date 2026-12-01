@@ -12121,3 +12121,96 @@ All times in ms.
 - No in-place listing update; versions are separate listings.
 - The S3 blob store is still untested against real AWS (RUNBOOK §8).
 - The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #133 — Win64 Shipping build and closed Epic Games Store playtest pipeline (2026-12-01)
+
+**What & why**
+- **Request.** Gevor asked (2026-12-01) for the StageCraft3D Win64 Shipping build and a release pipeline for a closed playtest on the Epic Games Store. It uploads with BuildPatchTool to a non-public sandbox, gives keys only to invited testers, and documents the StageCraft Cloud `BaseUrl` testers would need.
+- **What existed.**
+  - `BuildAndRunStandalone.ps1` (#85) packages Shipping.
+  - The repository had no Epic, BuildPatchTool or release script or doc.
+  - The engine ships `Engine/Binaries/Win64/BuildPatchTool.exe` v1.9.0. It only chunks and installs locally and has no `UploadBinary` mode; the upload tool comes from the Developer Portal.
+- **Findings that shaped the pipeline.**
+  1. **Shipping ignores `-ini:` overrides.** UE 5.8 `ConfigCacheIni.h`: `ALLOW_INI_OVERRIDE_FROM_COMMANDLINE = (UE_SERVER || !(UE_BUILD_SHIPPING))`. The launcher's App arguments therefore cannot point testers at a Cloud. The `BaseUrl` in `Config/DefaultGame.ini` at packaging time is what testers get. The `-ini:` flag in #132 works only for editor and `-game` runs.
+  2. **UE 5.8 `-prereqs` changed.** It stages `Engine/Extras/Redist/en-us/vc_redist.x64.exe` (14.50.35719.0), not `UEPrereqSetup_x64.exe`. The first check run refused for that reason; the prerequisite is now the VC++ runtime with `/install /quiet /norestart`.
+  3. **Dev UFUNCTIONs keep their names.** Their names (`DevGrantCurrency`, `DevResetProfile`) stay in Shipping's reflection data, which is by design: the bodies are `#if !UE_BUILD_SHIPPING` / `return false`. The Shipping scan therefore checks the console commands and the CVar, which are compiled out entirely.
+- **`Scripts/Release/PrepareEpicPlaytest.ps1`** (new; ASCII):
+  - **Source state:** refuses uncommitted changes in Source / Config / Content / Plugins / `.uproject` (`-AllowDirty` overrides; the BuildVersion gets `-dirty`).
+  - **Cloud address:** reads the cloud `BaseUrl` (`DefaultGame.ini`, then `Config/Windows/WindowsGame.ini`).
+    - Empty means an offline build.
+    - It refuses `http`, `127.*`, `localhost` and `[::1]`.
+    - An `https` address must answer `/healthz`.
+  - **Package:** `BuildAndRunStandalone.ps1 -Config Shipping -Clean -NoLaunch` into `Saved\EpicPlaytest\Package`; `-SkipPackage` reuses the existing package.
+  - **Contents and scan:** checks the stub, the Shipping exe, the paks and `vc_redist.x64.exe`, then scans the Shipping exe (ASCII and UTF-16) for 6 dev-only commands, with a localised string as the control.
+  - **Kept back:** `.pdb` files and `Manifest_*.txt` go into `FileIgnoreList.txt`; the `.pdb` files are copied to `Releases\<version>\Symbols`.
+  - **Rehearsal:**
+    - The engine's BuildPatchTool `ChunkBuildDirectory` (AppLaunch `ModularSceneBuilder.exe`, prerequisites) and then `InstallManifest` into a fresh folder.
+    - Every shipped file is compared by SHA-256, and no kept-back file may appear.
+    - The installed stub is started with launcher-style arguments (`-AUTH_TYPE=exchangecode -epicapp -epicenv=Prod -EpicPortal ...`). The game must still be running after 60 s with no new crash report.
+  - **Release record:** writes `Saved\EpicPlaytest\Releases\<BuildVersion>\release.json` (commit, cloud mode, Shipping exe SHA-256, launch and prerequisite settings, checks). BuildVersion is `playtest-<yyyyMMdd-HHmm>-<commit>-Windows`.
+- **`Scripts/Release/UploadEpicPlaytest.ps1`** (new; ASCII):
+  - Runs the portal BuildPatchTool `-mode=UploadBinary` with exactly the rehearsed settings from `release.json`.
+  - Identifiers come from `EPIC_ORGANIZATION_ID`, `EPIC_PRODUCT_ID`, `EPIC_ARTIFACT_ID` and `EPIC_BPT_CLIENT_ID`. The secret is passed by name (`-ClientSecretEnvVar=EPIC_BPT_CLIENT_SECRET`), so it is never on a command line, in a log or in the repository.
+  - **Refuses:**
+    - a package whose Shipping exe hash differs from the rehearsal;
+    - a `-dirty` build;
+    - missing variables;
+    - a BuildPatchTool without `UploadBinary`.
+  - `-DryRun` prints the command.
+  - It never labels: setting the binary active and labelling it for Stage stays a manual portal step. BuildPatchTool labelling is not available to self-service organizations, and keeping it manual means a script can never put a build in the Live sandbox.
+- **`Docs/Release/EpicPlaytest.md`** (new) covers:
+  - one-time portal setup: artifact, launch and prerequisite values, BuildPatchTool credentials and download, a Player Group with Stage sandbox access;
+  - build and rehearse, including what refuses at each step;
+  - upload with session-only environment variables;
+  - labelling for Stage only, with rollback;
+  - StageCraft Cloud for testers: offline today; online needs D1-D7, a production-mode https deployment in Stripe test mode, and `BaseUrl` committed then repackaged; local staging is unusable for testers;
+  - inviting testers: Epic Account IDs into the Player Group, Stage testing access keys sent privately with a key → tester sheet, restart the launcher, Redeem Code; revoke by removing from the group;
+  - a per-build checklist and what is not covered.
+  - Portal menu names come from Epic's docs and forum answers (the docs pages did not render to the fetch tool). The doc says to follow the portal where they differ.
+
+**Files changed**
+- New: `Scripts/Release/PrepareEpicPlaytest.ps1`, `Scripts/Release/UploadEpicPlaytest.ps1`, `Docs/Release/EpicPlaytest.md`.
+- Changed: `STATE.md`.
+- Not tracked: the package and release records under `Saved\EpicPlaytest` (ignored by git).
+
+**Verification** (Claude, 2026-12-01)
+- **Clean Shipping package:** `BuildAndRunStandalone.ps1 -Config Shipping -Clean -NoLaunch -OutputDir Saved\EpicPlaytest\Package`, BUILD SUCCESSFUL in 17 min with 0 error lines.
+  - 26 of the 28 warning lines are one C4305 (double → float) in the third-party SkyCreator plugin's `SkyCreatorWeatherSettings.h`; a clean build recompiles it, while incremental builds do not.
+  - The other 2 are a DerivedDataCache "loading is very slow" notice.
+  - None come from StageCraft code.
+  - The first attempt failed at once (exit 10): a KMidden editor build held the engine-wide UnrealBuildTool mutex, so the package waited for it.
+- **`PrepareEpicPlaytest.ps1 -SkipPackage`: READY `playtest-20261201-1750-aa62480-Windows`.**
+  - Offline cloud.
+  - Stub, Shipping exe (164 MB), 1 pak and `vc_redist.x64.exe` present.
+  - 0 of 6 dev-only commands present; the control string was found.
+  - 28 files (0.74 GB) shipped; 4 symbol / manifest files kept back.
+  - BuildPatchTool chunked and re-installed all 28 files byte for byte.
+  - The installed copy ran 60 s through the stub with launcher arguments (1318 MB working set, no crash report).
+- **Refusals checked:**
+  - **BaseUrl:** `http://127.0.0.1:8088` and `https://localhost:8443` are refused as not public https; `https://stagecraft-cloud.invalid` is refused because it does not answer /healthz.
+  - **Uncommitted Config change:** refused. The temporary `Config/Windows/WindowsGame.ini` was removed, and git status of Config is clean.
+  - **Upload:** refused with no release record, with the engine BuildPatchTool (no UploadBinary), and with `EPIC_ARTIFACT_ID` missing.
+  - **Scan detection:** the Development package's exe contains `StageCraft.Shop.TopUp` 3 times as UTF-16, so the scan does detect it.
+- **Screenshot** of the Shipping package started with `-epicapp -epicenv=Prod -EpicPortal`: the full workspace, the Library and "Start a stage" dialog (Concert / Conference / Empty Stage / Theatre), with a stage and two lit moving heads.
+- **Not verified** (needs Gevor's Epic organization and credentials):
+  - the real `UploadBinary`;
+  - labelling in Stage;
+  - Player Group access;
+  - access keys and redemption;
+  - an install through the Epic Games Launcher on a clean machine.
+
+**Commit:** uncommitted (working tree). STATE #132 carries `86cc584`; its follow-up note is `aa62480`.
+
+**Known issues / follow-ups**
+- **Gevor, in the Developer Portal:** sections 1, 4 and 6 of `Docs/Release/EpicPlaytest.md`. Then `UploadEpicPlaytest.ps1 -BuildVersion playtest-20261201-1750-aa62480-Windows` (or prepare again after the next commit).
+- **Development content testers would see:**
+  - the start map is `L_StageTest`;
+  - the Library has "Test Line Array Element", "Test Light", "Test Box Truss" and "Test Crate" (`/Game/StageCraft/Items` is always cooked);
+  - the window title is "ModularSceneBuilder".
+  - Gevor decides whether to hide them for testers.
+- **Online playtest:** needs the production Cloud (D1-D7, RUNBOOK §4) and its https `BaseUrl` committed in `Config/DefaultGame.ini`.
+- **Not in the build:**
+  - no EOS (Epic sign-in, ownership), add only with an ADR;
+  - no Shipping log or crash reporter (testers send `%LOCALAPPDATA%\ModularSceneBuilder\Saved\Crashes`);
+  - no code signing.
+- The third-party SkyCreator C4305 warning appears in clean builds only.
