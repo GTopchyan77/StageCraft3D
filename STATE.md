@@ -12109,12 +12109,12 @@ All times in ms.
   - the client over https against a public host;
   - the Marketplace window by mouse (the game was driven by console commands).
 
-**Commit:** uncommitted (working tree). STATE #131 carries `ea9cfef`.
+**Commit:** `86cc584`.
 
 **Known issues / follow-ups**
 - **Gevor, live test:**
   1. run `Scripts\Deploy\DeployCloudStaging.ps1`;
-  2. start StageCraft with `-ini:Game:[/Script/ModularSceneBuilder.StageCloudSubsystem]:BaseUrl=http://127.0.0.1:8088`;
+  2. start StageCraft. On this computer (2026-12-01) `Saved/Config/WindowsEditor/Game.ini` holds `[/Script/ModularSceneBuilder.StageCloudSubsystem] BaseUrl=http://127.0.0.1:8088`, so the editor, PIE and `-game` runs from Editor binaries connect without a flag. This file is git-ignored and local to this machine. Delete it to go back to offline mode, or start with `-ini:Game:[/Script/ModularSceneBuilder.StageCloudSubsystem]:BaseUrl=http://127.0.0.1:8088`. `Saved/Config/Windows/Game.ini`, which a packaged build reads, did not exist and was not created;
   3. sign in (type a name on the page that opens), publish a saved scene, approve it as the admin (grant-admin, then `POST /v1/admin/moderation/<id>`), buy a paid listing from a second account and press Pay, then unpublish.
 - **Going to AWS needs Gevor:** D1-D7 (company and Stripe account, OIDC provider, AWS account / region / domain / certificate), then RUNBOOK §4. Run Stripe test mode first (§3).
 - No moderation UI: approval is an admin API call.
