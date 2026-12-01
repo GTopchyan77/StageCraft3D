@@ -27,6 +27,7 @@
 #include "Placement/StageRigFocus.h"
 #include "Placement/StageSpanMath.h"
 #include "Show/StageGelLibrary.h"
+#include "Show/StageShowMix.h"
 #include "Sketch/StageSketchGenerator.h"
 #include "Subsystems/ShowControlSubsystem.h"
 #include "Subsystems/StageDMXPatchSubsystem.h"
@@ -1494,6 +1495,8 @@ namespace StageAICommandRunner
 			TArray<FStageEconomyResultInfo> Refusals;
 			// The reply names what changed: "focus the lights on the stage" aims the moving heads and leaves the pars, which cannot pan.
 			TArray<ALightingFixtureActor*> ChangedFixtures;
+			// Moving heads given a new home aim: a cue or the programmer may hold their pan / tilt over it, and the reply says so.
+			TArray<ALightingFixtureActor*> HomedFixtures;
 			for (const FStageAIFixtureSetting& Setting : Command.FixtureSettings)
 			{
 				int32 Changed = 0;
@@ -1509,7 +1512,11 @@ namespace StageAICommandRunner
 						if (Result.IsSuccess())
 						{
 							ChangedFixtures.AddUnique(Fixture);
-							bHomed |= Write.Key == StageCraftTags::Param_Fixture_HomePan;
+							if (Write.Key == StageCraftTags::Param_Fixture_HomePan)
+							{
+								bHomed = true;
+								HomedFixtures.AddUnique(Fixture);
+							}
 							bTurned |= Write.Key == StageCraftTags::Param_Transform_Rotation;
 						}
 					}
@@ -1527,8 +1534,15 @@ namespace StageAICommandRunner
 				return Refused(RefusalOf(Refusals, FText::Format(Pick(Language, LOCTEXT("NoControl", "{0} cannot do that: {1}."), INVTEXT("{0}-ը դա չի կարող՝ {1}։")),
 					DescribeItems(TArray<AModularBaseActor*>(Fixtures)), FText::Join(Separator, Missing))));
 			}
-			const FText Summary = FText::Format(Pick(Language, LOCTEXT("FixturesSet", "{0}: {1}."), INVTEXT("{0}՝ {1}։")),
+			FText Summary = FText::Format(Pick(Language, LOCTEXT("FixturesSet", "{0}: {1}."), INVTEXT("{0}՝ {1}։")),
 				DescribeItems(TArray<AModularBaseActor*>(ChangedFixtures)), FText::Join(Separator, Applied));
+			// Read after the writes: the home aim re-mixed the fixtures, so what wins pan / tilt now is what the user will see.
+			const UShowControlSubsystem* Show = UWorld::GetSubsystem<UShowControlSubsystem>(Controller.GetWorld());
+			const FText HoldNote = Show && !HomedFixtures.IsEmpty() ? DescribeHomeAimHold(FindHomeAimHold(*Show, HomedFixtures), Language) : FText::GetEmpty();
+			if (!HoldNote.IsEmpty())
+			{
+				Summary = FText::Format(LOCTEXT("FixturesSetHeld", "{0} {1}"), Summary, HoldNote);
+			}
 			return WithFixtures(Done(Missing.IsEmpty() ? Summary : FText::Format(Pick(Language, LOCTEXT("FixturesSetPartly", "{0} Not available on them: {1}."),
 				INVTEXT("{0} Դրանք չունեն՝ {1}։")), Summary, FText::Join(Separator, Missing))), Fixtures);
 		}
@@ -1982,6 +1996,57 @@ namespace StageAICommandRunner
 		default:
 			return Refused(Pick(Command.Language, LOCTEXT("NotAnAction", "That is not something I can change."), INVTEXT("Դա այն չէ, ինչ կարող եմ փոխել։")));
 		}
+	}
+
+	FStageHomeAimHold FindHomeAimHold(const UShowControlSubsystem& Show, TConstArrayView<ALightingFixtureActor*> Fixtures)
+	{
+		FStageHomeAimHold Hold;
+		for (const ALightingFixtureActor* Fixture : Fixtures)
+		{
+			if (!Fixture)
+			{
+				continue;
+			}
+			const int32 Id = Fixture->GetFixtureId();
+			for (const FGameplayTag Attribute : { FGameplayTag(StageCraftTags::Attribute_Pan), FGameplayTag(StageCraftTags::Attribute_Tilt) })
+			{
+				switch (Show.ExplainAttribute(Id, Attribute).Layer)
+				{
+				case StageShowMix::ELayer::Programmer:
+					Hold.bProgrammer = true;
+					// The programmer hides the layer under it: a cue that also sets the attribute still holds once it is cleared.
+					Hold.bCue |= Show.FindSettingCue(Id, Attribute).IsSet();
+					break;
+				case StageShowMix::ELayer::CueList:
+				case StageShowMix::ELayer::Playback:
+					Hold.bCue = true;
+					break;
+				default:
+					break;
+				}
+			}
+		}
+		return Hold;
+	}
+
+	FText DescribeHomeAimHold(const FStageHomeAimHold& Hold, EStageAILanguage Language)
+	{
+		if (Hold.bProgrammer && Hold.bCue)
+		{
+			return Pick(Language, LOCTEXT("HomeHeldBoth", "The programmer and a cue or playback hold their pan / tilt, so they move there after CLEAR and once the cue lets go."),
+				INVTEXT("Պրոգրամերը և կյուն կամ փլեյբեքը պահում են դրանց պան / թիլթը, ուստի դրանք այնտեղ կշարժվեն CLEAR-ից հետո և երբ կյուն դրանք բաց թողնի։"));
+		}
+		if (Hold.bProgrammer)
+		{
+			return Pick(Language, LOCTEXT("HomeHeldProgrammer", "The programmer holds their pan / tilt, so they move there after CLEAR."),
+				INVTEXT("Պրոգրամերը պահում է դրանց պան / թիլթը, ուստի դրանք այնտեղ կշարժվեն CLEAR-ից հետո։"));
+		}
+		if (Hold.bCue)
+		{
+			return Pick(Language, LOCTEXT("HomeHeldCue", "A cue or playback holds their pan / tilt, so they move there once it lets go."),
+				INVTEXT("Կյուն կամ փլեյբեքը պահում է դրանց պան / թիլթը, ուստի դրանք այնտեղ կշարժվեն, երբ այն դրանք բաց թողնի։"));
+		}
+		return FText::GetEmpty();
 	}
 }
 

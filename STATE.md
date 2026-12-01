@@ -11969,10 +11969,76 @@ All times in ms.
   - present as the control: "turned to face the audience", "turned to face the stage", "moving heads by their home position", `focus_audience`.
 - **Not verified:** the turned fixtures by eye from the side (the logged rotations are the evidence); a transform-locked fixture's refusal through the assistant; the online model choosing `focus_audience`.
 
-**Commit:** uncommitted (working tree). STATE #129 carries `99f38e7`.
+**Commit:** `65c2a4a`. STATE #129 carries `99f38e7`.
 
 **Known issues / follow-ups**
 - **Gevor:** add pars and blinders, ask "focus the pars on the stage" and "point the blinders at the audience", look from the side, then Ctrl+Z.
 - Blinders, strobes and bars are never turned to the stage, as when hung; "point the blinders at the stage" answers "cannot do that: aimed at the stage".
-- A cue or the programmer holding pan / tilt still wins over a moving head's new home aim, and the reply does not say so (from #129).
+- A cue or the programmer holding pan / tilt still wins over a moving head's new home aim, and the reply does not say so (from #129). Done in #131.
+- The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #131 — The reply says when a cue or the programmer holds a new home aim (2026-12-01)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked to close the small polish follow-up of #130: when `focus_stage` / `focus_audience` give moving heads a new Home Pan / Home Tilt while a cue or the programmer holds `pan` / `tilt` over the home look, say so in the reply, so the user knows why the beams did not move.
+- **Root cause:** the home look is the bottom layer of the output mix (ADR 0025 §2). Any layer above it that holds pan or tilt (the programmer, the playing cue, a playback fader) still wins. The reply only said "aimed at ... (their home position, kept after CLEAR)" and never looked at the mix.
+- **Measured before** (`-game`, Concert):
+  - `Hold131BeforeP`: "moving heads pan 30", then "focus the moving heads on the stage". The reply was "9 × Beam 280 (Moving Head): aimed at the stage (their home position, kept after CLEAR)." `StageCraft.Show.Output 1` gave Pan 30.000 (held by the programmer) and Tilt −45.433.
+  - `Hold131Before`: "focus the moving heads on the stage", "record cue 1" (this stores the look and empties the programmer), "go to cue 1", then "aim the moving heads at the audience". The reply was "aimed at the audience (their home position, kept after CLEAR)", but Tilt stayed −45.433, held by the cue.
+- **Change** (`Private/AI/StageAICommandRunner.h/.cpp`):
+  - `FStageHomeAimHold { bProgrammer, bCue }`: two independent facts, because the programmer can hold over a cue.
+  - `StageAICommandRunner::FindHomeAimHold(Show, Fixtures)` reads, for Pan and Tilt of each fixture, which layer wins (`UShowControlSubsystem::ExplainAttribute`, the same answer as "why is it dark").
+    - Programmer: sets `bProgrammer`. It also checks the active cue's tracked value (`FindSettingCue`), because the programmer hides it. CLEAR is therefore never promised when a cue would still hold.
+    - CueList or Playback: sets `bCue`. Highlight holds no position.
+  - `DescribeHomeAimHold(Hold, Language)` gives the note (EN / HY), or nothing when no layer holds:
+    - "The programmer holds their pan / tilt, so they move there after CLEAR."
+    - "A cue or playback holds their pan / tilt, so they move there once it lets go."
+    - "The programmer and a cue or playback hold their pan / tilt, so they move there after CLEAR and once the cue lets go."
+  - `SetFixtures` collects the fixtures whose Home Pan write succeeded. After the edit transaction it appends the note to the summary. It reads the mix after the writes, so the note matches what is shown.
+- **Rejected:**
+  - Also writing the aim into the programmer: it would be lost on CLEAR, which #129 decided against.
+  - Releasing the cue's pan / tilt: that changes the show without being asked.
+
+**Files**
+- `Source/ModularSceneBuilder/Private/AI/StageAICommandRunner.h` (`FStageHomeAimHold`, `FindHomeAimHold`, `DescribeHomeAimHold`), `Private/AI/StageAICommandRunner.cpp` (implementation, `HomedFixtures` in `SetFixtures`, the note in the summary, include `Show/StageShowMix.h`)
+- Tests: `Source/ModularSceneBuilder/Private/AI/Tests/StageAIHomeAimHoldTests.cpp` (new `StageCraft.AI.HomeAimHold`)
+- `Docs/ADR/0016-ai-assistant.md` (§8 "A home aim that does not show yet"), `Docs/CURRENT_SYSTEMS.md` (new row), `tasks/todo.md` (follow-up closed, manual check, remaining follow-ups), `STATE.md` (#130 commit hash, this entry)
+- No Blueprint, asset, map, ini or scene-format change.
+
+**Verification**
+- **`StageCraft.AI.HomeAimHold`** checks two things:
+  - **The notes:** each holder named; CLEAR promised only for the programmer; both together; Armenian.
+  - **A real game world** (two moving heads, show and programmer subsystems):
+    - only the home look: nothing holds; no fixtures or a null fixture: nothing holds;
+    - a programmer dimmer does not hold the aim; a programmer pan does, for that fixture only and among several;
+    - after CLEAR: nothing;
+    - a playing cue's tilt holds (that fixture only);
+    - a programmer value over the cue: both; a programmer value on a fixture the cue does not set: programmer only;
+    - after CLEAR the cue still holds.
+- **Mutations** (each applied alone, built, run, restored; the restored file matches the saved copy and has no MUTATION markers):
+  - the cue under the programmer not checked: 1 failing check;
+  - CueList / Playback not counted: 2;
+  - the programmer note never chosen: 2.
+  - (The first attempt re-tested mutant 1 three times: `Copy-Item` kept the old timestamp, so UBT skipped the rebuild. The rerun set the timestamp each time and confirmed each rebuild compiled `StageAICommandRunner.cpp`.)
+- **Suite:** `RunAutomation.ps1 -Filter StageCraft -NullRHI` 336/336 (335 + 1 new), user data unchanged (181 files).
+- **`-game` `Hold131After`** (Concert, the same steps as before):
+  - programmer pan 30 then "focus the moving heads on the stage": "... aimed at the stage (their home position, kept after CLEAR). The programmer holds their pan / tilt, so they move there after CLEAR." (Pan 30.000 / Tilt −45.433);
+  - with cue 1 playing, "aim the moving heads at the audience": "... A cue or playback holds their pan / tilt, so they move there once it lets go." (Tilt stays −45.433);
+  - Armenian «ուղղիր շարժական գլուխները հանդիսատեսին»: «... Կյուն կամ փլեյբեքը պահում է դրանց պան / թիլթը, ...»;
+  - screenshot `%TEMP%\StageCraftRuns\Hold131After\Window_102239.png` (the Armenian note in the AI Assistant panel).
+- **Builds:** Editor Development, Game Development and Game Shipping succeeded with 0 warnings. The Shipping exe (10:46) was built after the last source edit (10:21).
+- **Shipping string scan** (ASCII, and UTF-16 at any byte offset):
+  - absent: `StageCraft.AI.HomeAimHold`, "The programmer over the cue", "After CLEAR the cue still holds B", "MUTATION", `StageCraft.Workspace.Press`;
+  - present: both notes and "once the cue lets go".
+- **Not verified:**
+  - a playback fader holding pan / tilt in a `-game` run;
+  - the online model's replies (the note comes from the runner, so it is the same for either model);
+  - pressing CLEAR afterwards by mouse.
+
+**Commit:** uncommitted (working tree). STATE #130 carries `65c2a4a`.
+
+**Known issues / follow-ups**
+- **Gevor:** set a moving head's pan in the programmer, ask "focus the moving heads on the stage", read the reply, press CLEAR and watch the heads move.
+- A playback fader under a programmer value is not seen: only the main cue list's tracked value is checked. The note says "pan / tilt" without naming which of the two is held.
+- Blinders, strobes and bars are still never turned to the stage (from #130).
 - The Obsidian vault on S: is still unreachable, so there is no session log.
