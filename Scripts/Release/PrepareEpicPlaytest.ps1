@@ -199,15 +199,26 @@ $ChunkArgs = @('-mode=ChunkBuildDirectory', '-FeatureLevel=Latest', "-BuildRoot=
 	'-ArtifactId="LocalRehearsal"', "-BuildVersion=`"$BuildVersion`"", "-AppLaunch=`"$AppLaunch`"", '-AppArgs=""',
 	"-FileIgnoreList=`"$IgnoreList`"", "-PrereqPath=`"$($Prereq.Path)`"", "-PrereqArgs=`"$($Prereq.Args)`"",
 	"-PrereqName=`"$($Prereq.Name)`"", "-PrereqIds=`"$($Prereq.Ids)`"", "-OutputFilename=`"rehearsal`"", "-MetadataOutput=`"$Metadata`"")
+# InstallManifest runs a manifest's prerequisite installer at the end, which needs elevation: on this computer it raised a UAC
+# prompt and failed with PQE1223 when nobody approved it, and a rehearsal must never install system software anyway. The tool
+# has no switch to skip it, so the manifest with prerequisites (exactly as uploaded) is checked through its metadata, and a
+# second manifest of the same files without them, which reuses the same chunks, is the one installed.
+$InstallArgs = @($ChunkArgs | Where-Object { $_ -notlike '-Prereq*' -and $_ -notlike '-OutputFilename=*' -and $_ -notlike '-MetadataOutput=*' }) + '-OutputFilename="rehearsal-install"'
 $BptLog = Join-Path $ReleaseDir 'BuildPatchTool-rehearsal.log'
 $ErrorActionPreference = 'Continue'
 & $EngineBpt @ChunkArgs 2>&1 | ForEach-Object { "$_" } | Set-Content -Encoding UTF8 $BptLog
 $ChunkExit = $LASTEXITCODE
+& $EngineBpt @InstallArgs 2>&1 | ForEach-Object { "$_" } | Add-Content -Encoding UTF8 $BptLog
+$ChunkInstallExit = $LASTEXITCODE
 $Manifest = Join-Path $LocalCloud 'rehearsal.manifest'
-& $EngineBpt -mode=InstallManifest "-Manifest=`"$Manifest`"" "-OutputDir=`"$InstallDir`"" "-CloudDirs=`"$LocalCloud`"" 2>&1 | ForEach-Object { "$_" } | Add-Content -Encoding UTF8 $BptLog
+$InstallManifest = Join-Path $LocalCloud 'rehearsal-install.manifest'
+if (Test-Path $InstallManifest) {
+	& $EngineBpt -mode=InstallManifest "-Manifest=`"$InstallManifest`"" "-OutputDir=`"$InstallDir`"" "-CloudDirs=`"$LocalCloud`"" 2>&1 | ForEach-Object { "$_" } | Add-Content -Encoding UTF8 $BptLog
+}
 $InstallExit = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 if ($ChunkExit -ne 0 -or -not (Test-Path $Manifest)) { Fail "BuildPatchTool ChunkBuildDirectory exit $ChunkExit (see $BptLog)" }
+if ($ChunkInstallExit -ne 0 -or -not (Test-Path $InstallManifest)) { Fail "BuildPatchTool ChunkBuildDirectory (install copy) exit $ChunkInstallExit (see $BptLog)" }
 if ($InstallExit -ne 0) { Fail "BuildPatchTool InstallManifest exit $InstallExit (see $BptLog)" }
 
 # Every shipped file must come back byte for byte, and nothing kept back may appear.

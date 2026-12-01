@@ -12262,9 +12262,28 @@ All times in ms.
   - quoted: `BaseUrl = http://127.0.0.1:8088`, and with `-StageNoWelcome` `StageCraft.Cloud.Status: SignedOut at 'http://127.0.0.1:8088'`.
 - The three edited PowerShell scripts parse with 0 errors.
 - Staging Cloud: `/healthz` 200 and `/readyz` 200; `api` and `postgres` have been healthy for 6 hours.
-- **Fresh clean Shipping build and full prepare run:** see the update below.
+- **Fresh clean Shipping build from `f66bccd`:** BUILD SUCCESSFUL in 27 min with 0 error lines. The 28 warning lines are the same third-party SkyCreator C4305 and DerivedDataCache notice as #133. No "not explicitly allowed or denied" config file was staged.
+- **First prepare run failed at the rehearsal install (fixed in the follow-up commit):**
+  - `InstallManifest` exited 5, `PQE1223`: "Failed to start the prerequisites install process 1223". The manifest's `vc_redist.x64.exe` needs elevation, the UAC prompt was not approved, and 1223 is ERROR_CANCELLED.
+  - The #133 READY run had not hit this.
+  - The engine tool has no switch to skip prerequisites (`bRunRequiredPrereqs` is only in `BuildPatchSettings.h`). So the rehearsal now chunks twice:
+    - once with prerequisites, exactly as uploaded, checked through the metadata;
+    - once without, reusing the same chunks; that copy is the one installed.
+- **`PrepareEpicPlaytest.ps1 -SkipPackage` (commit from `package-source.json`): READY `playtest-20261201-1851-f66bccd-Windows`.**
+  - Offline cloud.
+  - Stub, Shipping exe (164 MB), 1 pak and the VC++ runtime present.
+  - **Pak config:** 4 project ini files (`DefaultEngine`, `DefaultGame`, `DefaultGameplayTags`, `DefaultInput`), no `User*.ini`, packaged BaseUrl ''.
+  - 0 of 6 dev-only commands present; the control string was found.
+  - 28 files (0.74 GB) shipped; 4 kept back.
+  - All 28 files came back byte for byte; the metadata names `ModularSceneBuilder.exe` and the prerequisites.
+  - The installed copy ran 60 s through the stub with launcher arguments (2128 MB working set, no crash report).
+  - No prerequisite was run: 0 "prerequisite" lines in the rehearsal log.
+  - The failed `...-1823-f66bccd-Windows` folder was removed.
+- **Not verified:**
+  - whether a Shipping copy on this computer also reads the per-user `UserGame.ini` (testers have no such file). Staging saw no game request, but the client only calls the server once someone signs in;
+  - everything in the Epic portal and launcher (no credentials here).
 
-**Commit:** uncommitted (working tree). STATE #133 carries `0050661`.
+**Commit:** `f66bccd` (fixes). The rehearsal change, the doc row and this verification are uncommitted (working tree). STATE #133 carries `0050661`.
 
 **Known issues / follow-ups**
 - **The MCP token in git.** `Config/UserEngine.ini` is still tracked, so the token is in git history. It only guards a local editor bridge. To stop sharing it, Gevor could `git rm --cached Config/UserEngine.ini` and add it to `.gitignore`; the plugin re-provisions it at editor start. A new token comes from deleting the line, or from `npm run set-token` in `Plugins/UnrealNGGMCP/Source/ThirdParty/unrealngg-mcp/`. Gevor's decision, because it changes how his other computers get the token.
