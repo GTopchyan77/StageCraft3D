@@ -12283,7 +12283,7 @@ All times in ms.
   - whether a Shipping copy on this computer also reads the per-user `UserGame.ini` (testers have no such file). Staging saw no game request, but the client only calls the server once someone signs in;
   - everything in the Epic portal and launcher (no credentials here).
 
-**Commit:** `f66bccd` (fixes). The rehearsal change, the doc row and this verification are uncommitted (working tree). STATE #133 carries `0050661`.
+**Commit:** `f66bccd` (fixes), then `132251b` (rehearsal without prerequisites, this verification). STATE #133 carries `0050661`.
 
 **Known issues / follow-ups**
 - **The MCP token in git.** `Config/UserEngine.ini` is still tracked, so the token is in git history. It only guards a local editor bridge. To stop sharing it, Gevor could `git rm --cached Config/UserEngine.ini` and add it to `.gitignore`; the plugin re-provisions it at editor start. A new token comes from deleting the line, or from `npm run set-token` in `Plugins/UnrealNGGMCP/Source/ThirdParty/unrealngg-mcp/`. Gevor's decision, because it changes how his other computers get the token.
