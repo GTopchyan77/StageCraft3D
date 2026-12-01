@@ -112,4 +112,113 @@ bool FStageAIFocusStageTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// Aiming fixed lights already placed, and aiming at the audience (STATE.md #130, Docs/ADR/0016 §8): the focus_audience words and wire
+// field; StageRigFocus::AimPlacedFixture turning a par onto the stage (as hanging it does, from the floor too) and a blinder at the
+// audience, by the smallest turn; moving heads keep their home pan / tilt. The runner end to end (rotation writes, one undo step,
+// the reply) is the -game run's.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStageAIFocusPlacedTest, "StageCraft.AI.FocusPlaced", StageAIFocusTests::Flags)
+
+bool FStageAIFocusPlacedTest::RunTest(const FString& Parameters)
+{
+	using namespace StageAIFocusTests;
+	using StageRigFocus::EPlacedAim;
+	using StageRigFocus::FPlacedAim;
+
+	// The words: the audience is where, never what.
+	const auto IsAudienceFocus = [](const TCHAR* Text, FStageAICommand& OutCommand)
+	{
+		const TOptional<FStageAICommand> Command = StageAICommandParser::Parse(Text);
+		if (Command.IsSet())
+		{
+			OutCommand = *Command;
+		}
+		return Command.IsSet() && Command->Intent == EStageAIIntent::SetFixture && Command->FixtureSettings.Num() == 1
+			&& Command->FixtureSettings[0].Control == EStageAIFixtureControl::FocusAudience;
+	};
+	FStageAICommand Command;
+	TestTrue(TEXT("'point the blinders at the audience'"), IsAudienceFocus(TEXT("point the blinders at the audience"), Command));
+	TestTrue(FString::Printf(TEXT("... targets the blinders only ('%s')"), *Command.ItemQuery), Command.ItemQuery.Contains(TEXT("blinder")) && !Command.ItemQuery.Contains(TEXT("audience")));
+	TestTrue(TEXT("'aim the pars at the crowd'"), IsAudienceFocus(TEXT("aim the pars at the crowd"), Command));
+	TestFalse(FString::Printf(TEXT("... the crowd is where ('%s')"), *Command.ItemQuery), Command.ItemQuery.Contains(TEXT("crowd")));
+	TestTrue(TEXT("'point the blinders from the stage at the audience': the audience wins"), IsAudienceFocus(TEXT("point the blinders from the stage at the audience"), Command));
+	TestFalse(FString::Printf(TEXT("... neither is the target ('%s')"), *Command.ItemQuery), Command.ItemQuery.Contains(TEXT("stage")) || Command.ItemQuery.Contains(TEXT("audience")));
+	TestTrue(TEXT("Armenian 'ուղղիր բլայնդերները հանդիսատեսին'"), IsAudienceFocus(TEXT("ուղղիր բլայնդերները հանդիսատեսին"), Command));
+	TestTrue(TEXT("... replies in Armenian"), Command.Language == EStageAILanguage::Armenian);
+	TestTrue(TEXT("'focus the pars on the stage' is still the stage"), IsStageFocus(TEXT("focus the pars on the stage")));
+	TestFalse(TEXT("'how many people are in the audience?' is not an aim"), IsAudienceFocus(TEXT("how many people are in the audience?"), Command));
+
+	FStageAICommand FromTool;
+	FText Error;
+	TestTrue(TEXT("The tool definition lists focus_audience"), StageAICommandSchema::MakeToolDefinitionJson().Contains(TEXT("focus_audience")));
+	TestTrue(TEXT("focus_audience without a value is accepted"), StageAICommandSchema::CommandFromToolInputJson(
+		TEXT("{\"intent\":\"set_fixture\",\"item\":\"blinder\",\"fixture_settings\":[{\"control\":\"focus_audience\"}]}"), FromTool, Error));
+	TestTrue(TEXT("... as the audience focus with no value"), FromTool.FixtureSettings.Num() == 1
+		&& FromTool.FixtureSettings[0].Control == EStageAIFixtureControl::FocusAudience && !FromTool.FixtureSettings[0].Value.IsSet());
+
+	// The solver.
+	const auto MakeFixture = [](EStageFixtureKind Kind, bool bPanTilt)
+	{
+		ULightingFixtureData* Data = NewObject<ULightingFixtureData>(GetTransientPackage());
+		Data->FixtureKind = Kind;
+		Data->bHasPanTilt = bPanTilt;
+		return Data;
+	};
+	const ULightingFixtureData* Par = MakeFixture(EStageFixtureKind::LEDPar, false);
+	const ULightingFixtureData* Blinder = MakeFixture(EStageFixtureKind::Blinder, false);
+	const ULightingFixtureData* Mover = MakeFixture(EStageFixtureKind::MovingHeadBeam, true);
+	const FBox Deck(FVector(-1000.0, -800.0, 120.0), FVector(600.0, 800.0, 120.0));
+	const FBox NoDeck(ForceInit);
+	const FQuat PlainHang = FRotator(0.0, 0.0, 180.0).Quaternion();
+	const auto BeamOf = [](const FQuat& Rotation) { return Rotation.RotateVector(FVector::UpVector); };
+	const auto Towards = [](const FVector& From, const FVector& To) { return (To - From).GetSafeNormal(); };
+
+	// A par hung plain and re-aimed ends where hanging it focused puts it.
+	const FVector Hung(-600.0, -200.0, 700.0);
+	const FPlacedAim HungPar = StageRigFocus::AimPlacedFixture(Par, Hung, PlainHang, Deck, EPlacedAim::Stage);
+	const FQuat HangRotation = StageRigFocus::HungRotation(Par, Hung, Deck).Quaternion();
+	TestTrue(TEXT("Hung par: turned, no home aim"), HungPar.Rotation.IsSet() && !HungPar.HomePanTilt.IsSet());
+	TestTrue(TEXT("... exactly as hanging it focused"), HungPar.Rotation.IsSet() && HungPar.Rotation->AngularDistance(HangRotation) < 1.e-3);
+	const FPlacedAim Again = StageRigFocus::AimPlacedFixture(Par, Hung, HangRotation, Deck, EPlacedAim::Stage);
+	TestTrue(TEXT("... and focusing it again leaves it"), Again.Rotation.IsSet() && Again.Rotation->AngularDistance(HangRotation) < 1.e-3);
+
+	// A par stood on the floor at FOH turns up onto the performers.
+	const FVector Foh(-2300.0, -150.0, 0.0);
+	const FPlacedAim FohPar = StageRigFocus::AimPlacedFixture(Par, Foh, FQuat::Identity, Deck, EPlacedAim::Stage);
+	TestTrue(TEXT("Floor par at FOH: beam on the performers"), FohPar.Rotation.IsSet()
+		&& BeamOf(*FohPar.Rotation).Equals(Towards(Foh, FVector(-200.0, -150.0, 270.0)), 1.e-4));
+
+	// The smallest turn: the axis it turns about stays put, so a par on a side truss (turned 90 degrees) stays square to it.
+	const FQuat SideHang = FRotator(0.0, 90.0, 180.0).Quaternion();
+	const FVector Side(-200.0, -900.0, 700.0);
+	const FPlacedAim SidePar = StageRigFocus::AimPlacedFixture(Par, Side, SideHang, Deck, EPlacedAim::Stage);
+	const FVector Focus(-200.0, -800.0, 270.0);
+	const FVector Axis = FVector::CrossProduct(BeamOf(SideHang), Towards(Side, Focus)).GetSafeNormal();
+	TestTrue(TEXT("Side-truss par: beam on its focus"), SidePar.Rotation.IsSet() && BeamOf(*SidePar.Rotation).Equals(Towards(Side, Focus), 1.e-4));
+	TestTrue(TEXT("... turned about one axis only"), SidePar.Rotation.IsSet() && SidePar.Rotation->RotateVector(SideHang.UnrotateVector(Axis)).Equals(Axis, 1.e-4));
+
+	// Blinders face the audience, not the stage; a moving head is aimed by its home position either way.
+	TestFalse(TEXT("A blinder is not turned to the stage"), StageRigFocus::AimPlacedFixture(Blinder, Hung, PlainHang, Deck, EPlacedAim::Stage).Rotation.IsSet());
+	const FVector FloorBlinder(-200.0, 300.0, 120.0);
+	const FPlacedAim AtAudience = StageRigFocus::AimPlacedFixture(Blinder, FloorBlinder, FQuat::Identity, Deck, EPlacedAim::Audience);
+	TestTrue(TEXT("A blinder on the deck faces the audience"), AtAudience.Rotation.IsSet()
+		&& BeamOf(*AtAudience.Rotation).Equals(Towards(FloorBlinder, StageRigFocus::FindAudiencePoint(FloorBlinder, Deck)), 1.e-4));
+	TestTrue(TEXT("... with no deck too"), StageRigFocus::AimPlacedFixture(Blinder, FloorBlinder, FQuat::Identity, NoDeck, EPlacedAim::Audience).Rotation.IsSet());
+	TestTrue(TEXT("A par named for the audience is turned too"), StageRigFocus::AimPlacedFixture(Par, Hung, PlainHang, Deck, EPlacedAim::Audience).Rotation.IsSet());
+
+	const FPlacedAim MoverAudience = StageRigFocus::AimPlacedFixture(Mover, Hung, PlainHang, Deck, EPlacedAim::Audience);
+	TestTrue(TEXT("A moving head at the audience: home pan / tilt, body kept"), MoverAudience.HomePanTilt.IsSet() && !MoverAudience.Rotation.IsSet());
+	const FVector Pivot = Hung + PlainHang.RotateVector(Mover->PanPivotOffset + Mover->TiltPivotOffset);
+	TestTrue(TEXT("... onto the audience point"), MoverAudience.HomePanTilt.IsSet()
+		&& BeamHits(*Mover, Hung, PlainHang, *MoverAudience.HomePanTilt, StageRigFocus::FindAudiencePoint(Pivot, Deck)));
+	const FPlacedAim MoverStage = StageRigFocus::AimPlacedFixture(Mover, Hung, PlainHang, Deck, EPlacedAim::Stage);
+	const TOptional<FVector2D> Solved = StageRigFocus::SolveStageAim(*Mover, Hung, PlainHang, Deck);
+	TestTrue(TEXT("A moving head at the stage: SolveStageAim (#129)"), MoverStage.HomePanTilt.IsSet() && Solved.IsSet() && MoverStage.HomePanTilt->Equals(*Solved, 1.e-6) && !MoverStage.Rotation.IsSet());
+
+	TestFalse(TEXT("No deck: a par is not turned to the stage"), StageRigFocus::AimPlacedFixture(Par, Hung, PlainHang, NoDeck, EPlacedAim::Stage).Rotation.IsSet());
+	TestFalse(TEXT("Not a fixture: nothing"), StageRigFocus::AimPlacedFixture(nullptr, Hung, PlainHang, Deck, EPlacedAim::Audience).Rotation.IsSet());
+	AddInfo(FString::Printf(TEXT("Hung par %s; FOH floor par %s; deck blinder %s."), HungPar.Rotation.IsSet() ? *HungPar.Rotation->Rotator().ToString() : TEXT("none"),
+		FohPar.Rotation.IsSet() ? *FohPar.Rotation->Rotator().ToString() : TEXT("none"), AtAudience.Rotation.IsSet() ? *AtAudience.Rotation->Rotator().ToString() : TEXT("none")));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

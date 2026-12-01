@@ -176,6 +176,7 @@ namespace StageAIArmenian
 			{ TEXT("լի"), TEXT("lee"), Exact }, { TEXT("ռոսկո"), TEXT("rosco") }, { TEXT("պան"), TEXT("pan"), Exact }, { TEXT("թիլթ"), TEXT("tilt") },
 			// Aiming at the stage (STATE.md #129): "ուղղիր շարժական գլուխները բեմին". Only the imperatives: ուղղ- is also "correct" / "direction".
 			{ TEXT("կենտրոնացր"), TEXT("focus") }, { TEXT("ուղղիր"), TEXT("aim"), Exact }, { TEXT("ուղղեք"), TEXT("aim"), Exact }, { TEXT("կատարող"), TEXT("performers") },
+			{ TEXT("հանդիսատես"), TEXT("audience") },
 			{ TEXT("տիլտ"), TEXT("tilt") }, { TEXT("պտտ"), TEXT("spin") }, { TEXT("պտույտ"), TEXT("rpm") }, { TEXT("տոկոս"), TEXT("percent") },
 			{ TEXT("լրիվ"), TEXT("full") }, { TEXT("կես"), TEXT("half"), Exact }, { TEXT("կեսը"), TEXT("half"), Exact }, { TEXT("քառորդ"), TEXT("quarter") },
 			{ TEXT("հերց"), TEXT("hz") }, { TEXT("սահման"), TEXT("set") }, { TEXT("փակիր"), TEXT("close"), Exact }, { TEXT("փակեք"), TEXT("close"), Exact },

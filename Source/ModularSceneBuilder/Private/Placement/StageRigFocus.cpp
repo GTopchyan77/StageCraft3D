@@ -18,6 +18,29 @@ namespace StageRigFocus
 		{
 			return FVector(Area.GetCenter().X, FMath::Clamp(Spot.Y, Area.Min.Y, Area.Max.Y), Area.Max.Z + FocusHeight);
 		}
+
+		/** The pivot a moving head's beam leaves from: where it aims from, not the body's origin. */
+		FVector GetBeamPivot(const ULightingFixtureData& Fixture, const FVector& Location, const FQuat& Rotation)
+		{
+			return Location + Rotation.RotateVector(Fixture.PanPivotOffset + Fixture.TiltPivotOffset);
+		}
+
+		/** Pan and tilt within Fixture's ranges that point its beam from Pivot at Target (the nearest reachable aim); unset at Target itself. */
+		TOptional<FVector2D> SolvePanTiltOnto(const ULightingFixtureData& Fixture, const FVector& Pivot, const FQuat& Rotation, const FVector& Target)
+		{
+			if ((Target - Pivot).IsNearlyZero(1.0))
+			{
+				return {};
+			}
+			float PanMin = 0.f;
+			float PanMax = 0.f;
+			float TiltMin = 0.f;
+			float TiltMax = 0.f;
+			Fixture.GetAttributeRange(StageCraftTags::Attribute_Pan, PanMin, PanMax);
+			Fixture.GetAttributeRange(StageCraftTags::Attribute_Tilt, TiltMin, TiltMax);
+			bool bClamped = false;
+			return SolvePanTilt(Rotation.UnrotateVector(Target - Pivot), FVector2D(PanMin, PanMax), FVector2D(TiltMin, TiltMax), bClamped);
+		}
 	}
 
 	bool IsFocusedAtStage(const UBaseItemData* Item)
@@ -144,25 +167,13 @@ namespace StageRigFocus
 		const ULightingFixtureData& Fixture = *Data;
 		// From where the beam leaves the head (the pivots), not the body's origin: on a 30 cm head that is the difference between
 		// lighting the singer and the floor in front of them.
-		const FVector Pivot = Location + Rotation.RotateVector(Fixture.PanPivotOffset + Fixture.TiltPivotOffset);
+		const FVector Pivot = GetBeamPivot(Fixture, Location, Rotation);
 		if (!Area.IsValid)
 		{
 			return {};
 		}
 		// Unlike a fixed light, a moving head may aim up: one on the floor in front of the stage lights the performers too.
-		const FVector Focus = MakeFocusPoint(Pivot, Area);
-		if ((Focus - Pivot).IsNearlyZero(1.0))
-		{
-			return {};
-		}
-		float PanMin = 0.f;
-		float PanMax = 0.f;
-		float TiltMin = 0.f;
-		float TiltMax = 0.f;
-		Fixture.GetAttributeRange(StageCraftTags::Attribute_Pan, PanMin, PanMax);
-		Fixture.GetAttributeRange(StageCraftTags::Attribute_Tilt, TiltMin, TiltMax);
-		bool bClamped = false;
-		return SolvePanTilt(Rotation.UnrotateVector(Focus - Pivot), FVector2D(PanMin, PanMax), FVector2D(TiltMin, TiltMax), bClamped);
+		return SolvePanTiltOnto(Fixture, Pivot, Rotation, MakeFocusPoint(Pivot, Area));
 	}
 
 	FHungFocus FocusHungFixture(const UBaseItemData* Item, const FVector& Spot, const FBox& Area)
@@ -200,5 +211,50 @@ namespace StageRigFocus
 	FRotator HungRotation(const UBaseItemData* Item, const FVector& Spot, const FBox& Area)
 	{
 		return FocusHungFixture(Item, Spot, Area).Rotation;
+	}
+
+	TOptional<FQuat> TurnBeamTowards(const FVector& Location, const FQuat& Rotation, const FVector& Target)
+	{
+		const FVector Wanted = (Target - Location).GetSafeNormal();
+		if (Wanted.IsNearlyZero())
+		{
+			return {};
+		}
+		// The smallest turn keeps whatever the body was turned to about its beam (a par on a side truss stays square to that truss).
+		const FVector Beam = Rotation.RotateVector(FVector::UpVector);
+		return (FQuat::FindBetweenNormals(Beam, Wanted) * Rotation).GetNormalized();
+	}
+
+	FPlacedAim AimPlacedFixture(const UBaseItemData* Item, const FVector& Location, const FQuat& Rotation, const FBox& Area, EPlacedAim Aim)
+	{
+		FPlacedAim Result;
+		const ULightingFixtureData* Fixture = Cast<ULightingFixtureData>(Item);
+		if (!Fixture)
+		{
+			return Result;
+		}
+		if (Aim == EPlacedAim::Stage)
+		{
+			if (IsHomedAtStage(Fixture))
+			{
+				Result.HomePanTilt = SolveStageAim(*Fixture, Location, Rotation, Area);
+			}
+			else if (IsFocusedAtStage(Fixture) && Area.IsValid)
+			{
+				// From below too: unlike hanging (FindFocusPoint), a par someone stood on the floor at FOH is asked to light the stage.
+				Result.Rotation = TurnBeamTowards(Location, Rotation, MakeFocusPoint(Location, Area));
+			}
+			return Result;
+		}
+		if (IsHomedAtStage(Fixture))
+		{
+			const FVector Pivot = GetBeamPivot(*Fixture, Location, Rotation);
+			Result.HomePanTilt = SolvePanTiltOnto(*Fixture, Pivot, Rotation, FindAudiencePoint(Pivot, Area));
+		}
+		else
+		{
+			Result.Rotation = TurnBeamTowards(Location, Rotation, FindAudiencePoint(Location, Area));
+		}
+		return Result;
 	}
 }

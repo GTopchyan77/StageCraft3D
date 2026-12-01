@@ -52,7 +52,7 @@ namespace StageAICommandSchema
 			{ EStageAIFixtureControl::CTO, TEXT("cto") }, { EStageAIFixtureControl::Prism, TEXT("prism") }, { EStageAIFixtureControl::PrismSpin, TEXT("prism_spin") },
 			{ EStageAIFixtureControl::Gobo, TEXT("gobo") }, { EStageAIFixtureControl::GoboSpin, TEXT("gobo_spin") }, { EStageAIFixtureControl::Strobe, TEXT("strobe") },
 			{ EStageAIFixtureControl::Pan, TEXT("pan") }, { EStageAIFixtureControl::Tilt, TEXT("tilt") },
-			{ EStageAIFixtureControl::FocusStage, TEXT("focus_stage") } };
+			{ EStageAIFixtureControl::FocusStage, TEXT("focus_stage") }, { EStageAIFixtureControl::FocusAudience, TEXT("focus_audience") } };
 		static_assert(UE_ARRAY_COUNT(ControlNames) == int32(EStageAIFixtureControl::Count), "Every fixture control needs a wire name.");
 
 		struct FShapeName { EStageAIShape Shape; const TCHAR* Name; };
@@ -197,7 +197,7 @@ namespace StageAICommandSchema
 				Control->SetArrayField(TEXT("enum"), StringValues(NamesOf(MakeArrayView(ControlNames))));
 				SettingProperties->SetObjectField(TEXT("control"), Control);
 				SettingProperties->SetObjectField(TEXT("value"), MakeProperty(TEXT("number"),
-					TEXT("dimmer, frost, iris, cto: 0 to 1. zoom, pan, tilt: degrees. gobo_spin, prism_spin: rpm, signed. strobe: flashes per second, 0 = off. prism, gobo: the slot, 0 = out / open. Omit for color, gel, a named gobo, zoom narrow / wide, or focus_stage (aims moving heads at the performers by their home pan / tilt; use it for 'focus / aim / point the moving heads at the stage').")));
+					TEXT("dimmer, frost, iris, cto: 0 to 1. zoom, pan, tilt: degrees. gobo_spin, prism_spin: rpm, signed. strobe: flashes per second, 0 = off. prism, gobo: the slot, 0 = out / open. Omit for color, gel, a named gobo, zoom narrow / wide, focus_stage (aims fixtures already placed at the performers: moving heads by their home pan / tilt, pars, profiles and fresnels turned; use it for 'focus / aim / point the lights at the stage') or focus_audience (the same at the audience, any fixture: 'point the blinders at the audience').")));
 				SettingProperties->SetObjectField(TEXT("name"), MakeProperty(TEXT("string"),
 					TEXT("color: a colour name (red, green, blue, white, warm white, cool white, amber, orange, yellow, cyan, magenta, pink, purple, lavender, uv, ...). gel: Lee or Rosco gel by number or name (\"lee 106\", \"rosco 27\", \"congo blue\"). gobo: a gobo name. zoom: narrow or wide.")));
 				TSharedRef<FJsonObject> Setting = MakeShared<FJsonObject>();
@@ -1018,10 +1018,10 @@ namespace StageAICommandSchema
 					OutError = Pick(Language, LOCTEXT("UnknownControl", "That is not a fixture control I know."), INVTEXT("Այդպիսի կառավարում չգիտեմ։"));
 					return false;
 				}
-				// Unset values are allowed only where a name stands in for them, and for the stage focus, which is worked out per fixture.
+				// Unset values are allowed only where a name stands in for them, and for the stage and audience focus, which are worked out per fixture.
 				const bool bNamed = Setting.Control == EStageAIFixtureControl::Gel || Setting.Control == EStageAIFixtureControl::Color
 					|| Setting.Control == EStageAIFixtureControl::Gobo || Setting.Control == EStageAIFixtureControl::Zoom;
-				if (Setting.Control == EStageAIFixtureControl::FocusStage)
+				if (Setting.Control == EStageAIFixtureControl::FocusStage || Setting.Control == EStageAIFixtureControl::FocusAudience)
 				{
 					Setting.Value.Reset();
 					continue;

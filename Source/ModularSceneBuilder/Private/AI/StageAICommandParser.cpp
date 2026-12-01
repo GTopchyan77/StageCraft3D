@@ -1102,6 +1102,12 @@ namespace StageAICommandParser
 			return IsOneOf(Word, { TEXT("stage"), TEXT("performers"), TEXT("performer"), TEXT("band"), TEXT("singer"), TEXT("artists"), TEXT("artist") });
 		}
 
+		/** Where "point ... at the audience" aims (StageRigFocus::FindAudiencePoint); never the Audience Area item to aim. */
+		bool IsAudienceAimWord(const FString& Word)
+		{
+			return IsOneOf(Word, { TEXT("audience"), TEXT("crowd"), TEXT("fans") });
+		}
+
 		bool IsControlFiller(const FString& Word)
 		{
 			return IsOneOf(Word, { TEXT("set"), TEXT("make"), TEXT("turn"), TEXT("switch"), TEXT("change"), TEXT("give"), TEXT("put"), TEXT("to"), TEXT("at"),
@@ -1357,16 +1363,19 @@ namespace StageAICommandParser
 					const double Rate = HasNear(Prompt, Index, { TEXT("fast") }) ? 20.0 : HasNear(Prompt, Index, { TEXT("slow") }) ? 3.0 : StageAICommandParser::DefaultStrobeHz;
 					Add(EStageAIFixtureControl::Strobe, Number.IsSet() ? *Number : bOff ? 0.0 : Rate);
 				}
-				else if (IsOneOf(Word, { TEXT("focus"), TEXT("refocus"), TEXT("aim"), TEXT("point") }) && Algo::AnyOf(Prompt.Words, IsStageAimWord))
+				else if (IsOneOf(Word, { TEXT("focus"), TEXT("refocus"), TEXT("aim"), TEXT("point") })
+					&& (Algo::AnyOf(Prompt.Words, IsStageAimWord) || Algo::AnyOf(Prompt.Words, IsAudienceAimWord)))
 				{
-					// "focus the moving heads on the stage", "point the beams at the performers": aimed at the stage. The stage words are
-					// the aim's, never a target name ("Stage Deck" would otherwise be the thing to aim).
+					// "focus the moving heads on the stage", "point the beams at the performers": aimed at the stage; "point the blinders at
+					// the audience": at the audience, which wins when both are named ("from the stage at the crowd"). The aim's words are
+					// never a target name ("Stage Deck", "Audience Area" would otherwise be the things to aim).
+					const bool bAudience = Algo::AnyOf(Prompt.Words, IsAudienceAimWord);
 					Used[Index] = true;
 					for (int32 Other = 0; Other < Prompt.Words.Num(); ++Other)
 					{
-						Used[Other] |= IsStageAimWord(Prompt.Words[Other]);
+						Used[Other] |= IsStageAimWord(Prompt.Words[Other]) || IsAudienceAimWord(Prompt.Words[Other]);
 					}
-					Add(EStageAIFixtureControl::FocusStage, {});
+					Add(bAudience ? EStageAIFixtureControl::FocusAudience : EStageAIFixtureControl::FocusStage, {});
 				}
 				else if (Word == TEXT("pan") || Word == TEXT("tilt"))
 				{

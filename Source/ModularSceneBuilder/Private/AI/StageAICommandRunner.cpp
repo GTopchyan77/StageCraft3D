@@ -1287,10 +1287,42 @@ namespace StageAICommandRunner
 			case EStageAIFixtureControl::GoboSpin:	return FText::Format(Pick(Language, LOCTEXT("CtlGoboSpin", "gobo spin {0} rpm"), INVTEXT("գոբոյի պտույտ {0} պտ/ր")), Value);
 			case EStageAIFixtureControl::Strobe:	return FText::Format(Pick(Language, LOCTEXT("CtlStrobe", "strobe {0} Hz"), INVTEXT("ստրոբ {0} Հց")), Value);
 			case EStageAIFixtureControl::Pan:		return FText::Format(Pick(Language, LOCTEXT("CtlPan", "pan {0}°"), INVTEXT("պան {0}°")), Value);
-			case EStageAIFixtureControl::FocusStage:	return Pick(Language, LOCTEXT("CtlFocusStage", "aimed at the stage (their home position, kept after CLEAR)"), INVTEXT("ուղղված բեմին (հիմնական դիրքը, CLEAR-ից հետո էլ մնում է)"));
+			case EStageAIFixtureControl::FocusStage:	return Pick(Language, LOCTEXT("CtlFocusStage", "aimed at the stage"), INVTEXT("ուղղված բեմին"));
+			case EStageAIFixtureControl::FocusAudience:	return Pick(Language, LOCTEXT("CtlFocusAudience", "aimed at the audience"), INVTEXT("ուղղված հանդիսատեսին"));
 			case EStageAIFixtureControl::Tilt:	return FText::Format(Pick(Language, LOCTEXT("CtlTilt", "tilt {0}°"), INVTEXT("թիլթ {0}°")), Value);
 			default:								return FText::GetEmpty();
 			}
+		}
+
+		/**
+		 * A setting that was applied. An aim says how it was done, because the two ways behave differently afterwards: a moving head's home
+		 * position survives CLEAR but a cue or the programmer can override it, while a turned fixture stays where it was turned
+		 * (bHomed: home pan / tilt written; bTurned: a body turned).
+		 */
+		FText DescribeAppliedControl(const FStageAIFixtureSetting& Setting, bool bHomed, bool bTurned, EStageAILanguage Language)
+		{
+			const bool bAudience = Setting.Control == EStageAIFixtureControl::FocusAudience;
+			if (!bAudience && Setting.Control != EStageAIFixtureControl::FocusStage)
+			{
+				return DescribeControl(Setting, Language);
+			}
+			if (bHomed && bTurned)
+			{
+				return bAudience
+					? Pick(Language, LOCTEXT("CtlFocusAudienceBoth", "aimed at the audience (moving heads by their home position, kept after CLEAR; the others turned)"),
+						INVTEXT("ուղղված հանդիսատեսին (շարժական գլուխները՝ հիմնական դիրքով, որը CLEAR-ից հետո էլ մնում է, մյուսները՝ շրջված)"))
+					: Pick(Language, LOCTEXT("CtlFocusStageBoth", "aimed at the stage (moving heads by their home position, kept after CLEAR; the others turned)"),
+						INVTEXT("ուղղված բեմին (շարժական գլուխները՝ հիմնական դիրքով, որը CLEAR-ից հետո էլ մնում է, մյուսները՝ շրջված)"));
+			}
+			if (bTurned)
+			{
+				return bAudience
+					? Pick(Language, LOCTEXT("CtlFocusAudienceTurned", "turned to face the audience"), INVTEXT("շրջված դեպի հանդիսատեսը"))
+					: Pick(Language, LOCTEXT("CtlFocusStageTurned", "turned to face the stage"), INVTEXT("շրջված դեպի բեմը"));
+			}
+			return bAudience
+				? Pick(Language, LOCTEXT("CtlFocusAudienceHome", "aimed at the audience (their home position, kept after CLEAR)"), INVTEXT("ուղղված հանդիսատեսին (հիմնական դիրքը, CLEAR-ից հետո էլ մնում է)"))
+				: Pick(Language, LOCTEXT("CtlFocusStageHome", "aimed at the stage (their home position, kept after CLEAR)"), INVTEXT("ուղղված բեմին (հիմնական դիրքը, CLEAR-ից հետո էլ մնում է)"));
 		}
 
 		/** Slot of a gobo named Name on one of the fixture's wheels (rotating first), as the attribute that selects it. */
@@ -1387,13 +1419,23 @@ namespace StageAICommandRunner
 				}
 				break;
 			case EStageAIFixtureControl::FocusStage:
-				// The home look, not the programmer: the aim stays when the programmer is cleared, as a hung fixture's does (STATE.md #127).
-				if (const TOptional<FVector2D> Aim = StageRigFocus::SolveStageAim(Data, Fixture.GetActorLocation(), Fixture.GetActorQuat(), StageArea))
+			case EStageAIFixtureControl::FocusAudience:
+			{
+				const StageRigFocus::FPlacedAim Aim = StageRigFocus::AimPlacedFixture(&Data, Fixture.GetActorLocation(), Fixture.GetActorQuat(), StageArea,
+					Setting.Control == EStageAIFixtureControl::FocusAudience ? StageRigFocus::EPlacedAim::Audience : StageRigFocus::EPlacedAim::Stage);
+				// A moving head's home look, not the programmer: the aim stays when the programmer is cleared, as a hung fixture's does (STATE.md #127).
+				if (Aim.HomePanTilt.IsSet())
 				{
-					Writes.Emplace(StageCraftTags::Param_Fixture_HomePan, FStageParameterValue::MakeFloat(Aim->X));
-					Writes.Emplace(StageCraftTags::Param_Fixture_HomeTilt, FStageParameterValue::MakeFloat(Aim->Y));
+					Writes.Emplace(StageCraftTags::Param_Fixture_HomePan, FStageParameterValue::MakeFloat(Aim.HomePanTilt->X));
+					Writes.Emplace(StageCraftTags::Param_Fixture_HomeTilt, FStageParameterValue::MakeFloat(Aim.HomePanTilt->Y));
+				}
+				// A fixed light can only be aimed by turning it, as a rigger does: an ordinary rotation edit, judged and undone like a gizmo turn.
+				if (Aim.Rotation.IsSet())
+				{
+					Writes.Emplace(StageCraftTags::Param_Transform_Rotation, FStageParameterValue::MakeRotator(Aim.Rotation->Rotator()));
 				}
 				break;
+			}
 			default:
 				break;
 			}
@@ -1430,13 +1472,15 @@ namespace StageAICommandRunner
 				}
 			}
 
-			// The stage focus needs a deck to aim at; without one it is an answer, not "cannot do that".
+			// The stage focus needs a deck to aim at; without one it is an answer, not "cannot do that". The audience is found from the
+			// deck's front edge when there is one, and from each fixture without one.
 			FBox StageArea(ForceInit);
-			if (Command.FixtureSettings.ContainsByPredicate([](const FStageAIFixtureSetting& Setting) { return Setting.Control == EStageAIFixtureControl::FocusStage; }))
+			const bool bFocusStage = Command.FixtureSettings.ContainsByPredicate([](const FStageAIFixtureSetting& Setting) { return Setting.Control == EStageAIFixtureControl::FocusStage; });
+			if (bFocusStage || Command.FixtureSettings.ContainsByPredicate([](const FStageAIFixtureSetting& Setting) { return Setting.Control == EStageAIFixtureControl::FocusAudience; }))
 			{
 				const UStageSessionSubsystem* Session = UWorld::GetSubsystem<UStageSessionSubsystem>(Controller.GetWorld());
 				StageArea = Session ? Session->GetPerformanceArea() : FBox(ForceInit);
-				if (!StageArea.IsValid)
+				if (bFocusStage && !StageArea.IsValid)
 				{
 					return Refused(Pick(Language, LOCTEXT("NoStageToFocus", "There is no stage deck to aim at. Place a deck (or draw one in the Sketch window) first."),
 						INVTEXT("Ուղղելու համար բեմահարթակ չկա։ Նախ տեղադրեք հարթակ (կամ գծեք այն Sketch պատուհանում)։")));
@@ -1453,6 +1497,8 @@ namespace StageAICommandRunner
 			for (const FStageAIFixtureSetting& Setting : Command.FixtureSettings)
 			{
 				int32 Changed = 0;
+				bool bHomed = false;
+				bool bTurned = false;
 				for (ALightingFixtureActor* Fixture : Fixtures)
 				{
 					for (const TPair<FGameplayTag, FStageParameterValue>& Write : GetSettingWrites(*Fixture, *Fixture->GetFixtureData(), Setting, GelIndex, StageArea))
@@ -1463,10 +1509,12 @@ namespace StageAICommandRunner
 						if (Result.IsSuccess())
 						{
 							ChangedFixtures.AddUnique(Fixture);
+							bHomed |= Write.Key == StageCraftTags::Param_Fixture_HomePan;
+							bTurned |= Write.Key == StageCraftTags::Param_Transform_Rotation;
 						}
 					}
 				}
-				(Changed > 0 ? Applied : Missing).Add(DescribeControl(Setting, Language));
+				(Changed > 0 ? Applied : Missing).Add(Changed > 0 ? DescribeAppliedControl(Setting, bHomed, bTurned, Language) : DescribeControl(Setting, Language));
 			}
 			if (bOwnsTransaction)
 			{

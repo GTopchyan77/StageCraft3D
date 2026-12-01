@@ -11902,7 +11902,7 @@ All times in ms.
 - **Shipping string scan:** absent: `StageCraft.AI.FocusStage`, `StageCraft.History.HomePosition`, "Upright on the floor" and "Hung plain" (test text), "MUTATION", `StageCraft.Workspace.Press`, `StageCraft.Show.Output`. Present as the control: "aimed at the stage (their home position", "focus_stage", "Home Tilt", "There is no stage deck to aim at" (UTF-16). The `FocusStage` hits are the reply's localisation keys.
 - **Not verified:** the beams by eye from the side (the camera is too far for the values to be judged by eye; the logged values are the evidence); the Inspector rows by mouse; a Concert-like stage with pars mixed in for the changed-fixture reply (the Concert lighting is all Beam 280).
 
-**Commit:** uncommitted (working tree).
+**Commit:** `99f38e7`.
 
 **Known issues / follow-ups**
 - **Gevor:**
@@ -11911,4 +11911,68 @@ All times in ms.
   - in the Inspector, Home Pan / Home Tilt on a Beam, edited by mouse.
 - Fixed lights already placed (pars, profiles) are not turned: that is a transform edit, not pan / tilt. Blinders already placed are not turned to the audience.
 - A cue or the programmer holding pan / tilt still wins over the home aim, as designed. The reply does not say when that hides the change.
+- The Obsidian vault on S: is still unreachable, so there is no session log.
+
+## #130 — Fixed lights already placed turn onto the stage; blinders turn to the audience (2026-11-30)
+
+**What & why**
+- **Prompt:** Gevor's KMidden prompt asked for the next item after #128 ("if we've done this, then move on"). #129 was already committed (`99f38e7`, recorded above), so the pick is #129's open follow-up in tasks/todo.md: "turn fixed lights already placed onto the stage (a transform edit), blinders already placed at the audience".
+- **Measured before** (`-game` `Aim130Before`, Concert, "add 4 pars" and "add 2 blinders" put on the floor at X −2300 / −2500):
+  - "focus the pars on the stage" was refused: "4 × LED Par 12x15W RGBWA cannot do that: aimed at the stage (their home position, kept after CLEAR)." `focus_stage` only wrote moving heads' home pan / tilt, and a par has none.
+  - "point the blinders at the audience" was answered from the knowledge ("Remove Last Path Point: Backspace ..."). The parser had no audience aim.
+  - `StageCraft.Edit.Items`: all pars and blinders R(0) before and after.
+- **Change:**
+  - **`StageRigFocus::AimPlacedFixture(Item, Location, Rotation, Area, EPlacedAim)`**, one rule for fixtures already placed:
+    - Stage: a moving head by its home pan / tilt (`SolveStageAim`, as #129). A fixed front or back light (`IsFocusedAtStage`: par, profile, fresnel) is turned onto the focus point that hanging uses, from below too (a par on the floor at FOH). Blinders, strobes and bars keep their turn, as when hung. Nothing without a deck.
+    - Audience: a moving head by its home pan / tilt onto `FindAudiencePoint`; every other fixture is turned onto it. This needs no deck.
+  - **`StageRigFocus::TurnBeamTowards`:** the smallest turn (`FQuat::FindBetweenNormals`) taking the beam (local +Z) onto the target, so the body keeps its turn about the beam (a par on a side truss stays square to it). A par hung plain ends exactly where hanging it focused puts it, and focusing again changes nothing. Re-hanging with `AimHungFixture` was rejected because it drops the user's yaw. `SolveStageAim` now shares `GetBeamPivot` / `SolvePanTiltOnto` with the audience aim.
+  - **Assistant:**
+    - New `EStageAIFixtureControl::FocusAudience` (wire `focus_audience`, no value; schema and tool text, catalogue card "aimed at the audience").
+    - Parser: an aim verb with an audience word (audience, crowd, fans; Armenian հանդիսատես-). The audience wins when the stage is named too. The audience words are the aim's, never the target, so the Audience Area item is not aimed.
+    - Runner: the aim's rotation is an ordinary `Param_Transform_Rotation` write through `RequestParameterChange` (GameMode judged, a transform-locked item refuses). It runs in the same edit transaction as the home writes, so one request is one undo step. The no-deck refusal stays for the stage only.
+    - The reply says how it was done (`DescribeAppliedControl`): "turned to face the stage / audience", "aimed at the stage (their home position, kept after CLEAR)", or both ("moving heads by their home position, kept after CLEAR; the others turned"). Armenian the same.
+
+**Files**
+- `Source/ModularSceneBuilder/Public/Placement/StageRigFocus.h`, `Private/Placement/StageRigFocus.cpp` (`TurnBeamTowards`, `EPlacedAim`, `FPlacedAim`, `AimPlacedFixture`; `GetBeamPivot`, `SolvePanTiltOnto` shared with `SolveStageAim`)
+- `Source/ModularSceneBuilder/Public/AI/StageAITypes.h` (`FocusAudience`), `Private/AI/StageAICommandParser.cpp` (`IsAudienceAimWord`, the aim branch), `Private/AI/StageAIArmenian.cpp` (հանդիսատես), `Private/AI/StageAICommandRunner.cpp` (writes, area for both aims, `DescribeAppliedControl`), `Private/AI/StageAICommandSchema.cpp` (wire name, valueless, tool text), `Private/AI/StageAIToolCatalogue.cpp` (card wording)
+- Tests: `Private/AI/Tests/StageAIFocusTests.cpp` (new `StageCraft.AI.FocusPlaced`)
+- `Docs/ADR/0016-ai-assistant.md` (§8 "Fixed lights already placed, and the audience"), `Docs/CURRENT_SYSTEMS.md` (new row), `tasks/todo.md` (follow-up closed, manual check, follow-ups), `STATE.md` (#129 commit hash, this entry)
+- No Blueprint, asset, map or ini file; no scene format change (rotation was always saved).
+
+**Verification**
+- **`StageCraft.AI.FocusPlaced`** (pure):
+  - the words: "point the blinders at the audience", "aim the pars at the crowd", stage and audience both named (the audience wins), Armenian «ուղղիր բլայնդերները հանդիսատեսին» with an Armenian reply; the target keeps only what to aim; "focus the pars on the stage" is still the stage; a question about the audience is not an aim;
+  - `focus_audience` in the tool definition and accepted without a value;
+  - the solver:
+    - a hung plain par equals hanging it focused, and re-focusing leaves it;
+    - a floor par at FOH lands on the performers;
+    - a side-truss par is turned about one axis only;
+    - a blinder is not turned to the stage but faces the audience (with and without a deck);
+    - a par named for the audience is turned;
+    - a moving head gets home pan / tilt onto the audience point with its body kept, and at the stage it is exactly `SolveStageAim`;
+    - nothing without a deck (stage) or for a non-fixture.
+- **Mutations** (each applied alone, built, run, restored from saved copies; `cmp` identical, `grep MUTATION` clean):
+  - the turn re-hangs from world X (`MakeFromZX`) instead of the smallest turn: 1 failing check ("turned about one axis only");
+  - audience words not marked as the aim's: 3 (targets "blinders audience", "pars crowd");
+  - fixed lights aimed only from above (`FindFocusPoint`): 1 ("Floor par at FOH").
+- **Suite:** `RunAutomation.ps1 -Filter StageCraft -NullRHI` 335/335 (334 + 1 new), user data unchanged (181 files).
+- **`-game` `Aim130After`** (Concert):
+  - "focus the pars on the stage" gives "4 × LED Par 12x15W RGBWA: turned to face the stage." and Pitch −82.67 (beam 7.3° up from X −2300, Z 0 onto X −200, Z 270, the point hanging uses);
+  - "point the blinders at the audience" gives "2 × LED Blinder 4-Cell 3200 K: turned to face the audience." and Pitch 80.35 (9.65° up onto X −3500, Z 170);
+  - "undo" gives 'Undid "Edit 2 items"' and the blinders back at R(0) (one step);
+  - "focus the lights on the stage" gives "4 × LED Par 12x15W RGBWA, 9 × Beam 280 (Moving Head): aimed at the stage (moving heads by their home position, kept after CLEAR; the others turned).";
+  - Armenian: «2 × LED Blinder 4-Cell 3200 K՝ շրջված դեպի հանդիսատեսը։», back at Pitch 80.35;
+  - screenshot `%TEMP%\StageCraftRuns\Aim130After\Window_214913.png`.
+- **Builds:** Editor Development, Game Development and Game Shipping succeeded with no warnings. The Shipping exe (22:02) was built after the last source edit (21:46).
+- **Shipping string scan** (UTF-16 at both byte alignments, and ASCII):
+  - absent: `StageCraft.AI.FocusPlaced`, "Side-truss par" and "Floor par at FOH" (test text), "MUTATION", `StageCraft.Workspace.Press`;
+  - present as the control: "turned to face the audience", "turned to face the stage", "moving heads by their home position", `focus_audience`.
+- **Not verified:** the turned fixtures by eye from the side (the logged rotations are the evidence); a transform-locked fixture's refusal through the assistant; the online model choosing `focus_audience`.
+
+**Commit:** uncommitted (working tree). STATE #129 carries `99f38e7`.
+
+**Known issues / follow-ups**
+- **Gevor:** add pars and blinders, ask "focus the pars on the stage" and "point the blinders at the audience", look from the side, then Ctrl+Z.
+- Blinders, strobes and bars are never turned to the stage, as when hung; "point the blinders at the stage" answers "cannot do that: aimed at the stage".
+- A cue or the programmer holding pan / tilt still wins over a moving head's new home aim, and the reply does not say so (from #129).
 - The Obsidian vault on S: is still unreachable, so there is no session log.

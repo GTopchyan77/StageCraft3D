@@ -191,7 +191,8 @@ namespace StageAIToolCatalogue
 				{ EStageAIFixtureControl::Strobe, LOCTEXT("Strobe", "strobe"), INVTEXT("ստրոբ") },
 				{ EStageAIFixtureControl::Pan, LOCTEXT("Pan", "pan"), INVTEXT("պան") },
 				{ EStageAIFixtureControl::Tilt, LOCTEXT("Tilt", "tilt"), INVTEXT("թիլթ") },
-				{ EStageAIFixtureControl::FocusStage, LOCTEXT("FocusStage", "aimed at the stage (home position)"), INVTEXT("ուղղված բեմին (հիմնական դիրք)") },
+				{ EStageAIFixtureControl::FocusStage, LOCTEXT("FocusStage", "aimed at the stage"), INVTEXT("ուղղված բեմին") },
+				{ EStageAIFixtureControl::FocusAudience, LOCTEXT("FocusAudience", "aimed at the audience"), INVTEXT("ուղղված հանդիսատեսին") },
 			};
 			const FControlWords* Found = Algo::FindByPredicate(Words, [&Setting](const FControlWords& Entry) { return Entry.Control == Setting.Control; });
 			const FText Name = Found ? Pick(Language, Found->English, Found->Armenian) : FText::GetEmpty();

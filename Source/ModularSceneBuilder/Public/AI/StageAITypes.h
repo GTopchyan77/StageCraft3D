@@ -196,8 +196,13 @@ enum class EStageAIFixtureControl : uint8
 	Strobe,
 	Pan,
 	Tilt,
-	/** Moving heads: the home pan / tilt that aim the beam at the stage from where the fixture is (StageRigFocus::SolveStageAim, STATE.md #129). No value. */
+	/**
+	 * Aims fixtures already placed at the performers (StageRigFocus::AimPlacedFixture, STATE.md #129, #130): moving heads by their home
+	 * pan / tilt, fixed front and back lights by turning them. No value.
+	 */
 	FocusStage,
+	/** The same at the audience (blinders, or any light named): moving heads by their home pan / tilt, the rest turned (STATE.md #130). No value. */
+	FocusAudience,
 	Count,
 };
 

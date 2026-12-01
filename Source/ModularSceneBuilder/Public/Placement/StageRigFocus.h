@@ -107,4 +107,37 @@ namespace StageRigFocus
 
 	/** FocusHungFixture's rotation. */
 	MODULARSCENEBUILDER_API FRotator HungRotation(const UBaseItemData* Item, const FVector& Spot, const FBox& Area);
+
+	/**
+	 * The body rotation that points the beam (local +Z) of a fixture standing at Location at Target, by the smallest turn from Rotation.
+	 * The body keeps its turn about the beam as far as it can, so a par hung plain turns in the vertical plane it hangs in, exactly as
+	 * hanging it focused would (AimHungFixture). Unset at Target itself.
+	 */
+	MODULARSCENEBUILDER_API TOptional<FQuat> TurnBeamTowards(const FVector& Location, const FQuat& Rotation, const FVector& Target);
+
+	/** Where a fixture already placed is aimed (STATE.md #129, #130). */
+	enum class EPlacedAim : uint8
+	{
+		/** At the performers: the point FindFocusPoint gives a hung light. */
+		Stage,
+		/** At the audience: FindAudiencePoint. */
+		Audience,
+	};
+
+	/** How a placed fixture is re-aimed: a moving head by its home pan / tilt, a fixed light by turning its body. Neither when it does not apply. */
+	struct FPlacedAim
+	{
+		TOptional<FVector2D> HomePanTilt;
+		TOptional<FQuat> Rotation;
+	};
+
+	/**
+	 * Re-aims a fixture of Item already standing at Location with body Rotation over the stage decks' Area.
+	 * - Stage: a moving head by its home pan / tilt (SolveStageAim); a fixed front or back light (IsFocusedAtStage) turned onto the same
+	 *   focus point, from below too (a par on the floor at FOH). Blinders, strobes and bars keep their turn, as they do when hung.
+	 *   Nothing without a deck.
+	 * - Audience: a moving head by its home pan / tilt, any other fixture turned, onto FindAudiencePoint (which needs no deck).
+	 * Nothing for null or non-fixtures.
+	 */
+	MODULARSCENEBUILDER_API FPlacedAim AimPlacedFixture(const UBaseItemData* Item, const FVector& Location, const FQuat& Rotation, const FBox& Area, EPlacedAim Aim);
 }
