@@ -12214,3 +12214,59 @@ All times in ms.
   - no Shipping log or crash reporter (testers send `%LOCALAPPDATA%\ModularSceneBuilder\Saved\Crashes`);
   - no code signing.
 - The third-party SkyCreator C4305 warning appears in clean builds only.
+
+## #134 — Playtest build no longer ships the editor MCP token; BaseUrl must be quoted; the local staging address moves to the per-user engine config (2026-12-01)
+
+**What & why**
+- **Request.** Gevor asked (2026-12-01) to finish everything that can be done locally for the closed Epic playtest, re-verify the build and pipeline, and hand over only the portal steps.
+- **1. A secret was in the Shipping package (fixed).**
+  - `Config/UserEngine.ini` is tracked in git. It holds `[UnrealNGGMCP] AuthToken=...`, which the editor-only UnrealNGGMCP plugin writes at editor start. The token authorizes the local editor bridge's shutdown and build commands.
+  - UE 5.8 stages every `Config/*.ini` that `[Staging]` neither allows nor denies. The BuildCookRun log only warned: "The config file 'ModularSceneBuilder/Config/UserEngine.ini' will be staged, but is not explicitly allowed or denied".
+  - `UnrealPak -List` of the #133 package (`playtest-20261201-1750-aa62480-Windows`) showed `ModularSceneBuilder/Config/UserEngine.ini`: 95 bytes, uncompressed, with the token in plain text. That build was never uploaded. Its release record was deleted so `UploadEpicPlaytest.ps1` cannot pick it up.
+  - **Fix, part 1:** `Config/DefaultGame.ini` gains a `[Staging]` section with `+DisallowedConfigFiles` for `ModularSceneBuilder/Config/User{Engine,Game,Input,Editor,GameUserSettings}.ini`.
+  - **Fix, part 2:** `PrepareEpicPlaytest.ps1` now:
+    - fails when the staging log has any "not explicitly allowed or denied" config file;
+    - reads the project `Config/*.ini` back out of the pak (`UnrealPak -Extract -Filter=ModularSceneBuilder/Config/*`) and fails on any `User*.ini`;
+    - fails when the packaged `BaseUrl` differs from `Config/DefaultGame.ini`.
+  - The same read-back showed staging already strips the editor-only sections of `DefaultEngine.ini`; the AndroidFileServer `SecurityToken` is not in the pak.
+- **2. An unquoted `//` in an ini value is a comment.**
+  - `ConfigCacheIni.cpp` treats an unquoted `//` as the start of a comment, so `BaseUrl=http://127.0.0.1:8088` reached the game as `http:`. `GetIni Game:/Script/ModularSceneBuilder.StageCloudSubsystem BaseUrl` printed `BaseUrl = http:`, and the client logged "Cloud: BaseUrl is not a usable https address; staying offline."
+  - So the `Saved/Config/WindowsEditor/Game.ini` set up after #132 never connected the editor. The game connects only with `-ini:` on the command line, which bypasses the file parser.
+  - The future production `BaseUrl=https://...` would have shipped as `https:`.
+  - **Fix:**
+    - the address must be quoted (`BaseUrl="https://host"`), noted in the `DefaultGame.ini` comment;
+    - `PrepareEpicPlaytest.ps1`'s ini reader strips the quotes and fails on an unquoted value containing `//`;
+    - RUNBOOK §2.1, the `DeployCloudStaging.ps1` hint and `Docs/Release/EpicPlaytest.md` §5 now say so.
+- **3. The local staging address needed a durable home.**
+  - `Saved/Config/WindowsEditor/Game.ini` was gone after the #133 clean cook: the editor's config flush removes hand-written entries there.
+  - `Config/UserGame.ini` would be packaged.
+  - **New location:** `%LOCALAPPDATA%\Unreal Engine\Engine\Config\UserGame.ini`, the engine's per-Windows-user layer (`{USERSETTINGS}Unreal Engine/Engine/Config/User{TYPE}.ini`; `UserSettingsDir` is LocalAppData on Windows). It is never staged and never rewritten by the editor. It contains `BaseUrl="http://127.0.0.1:8088"`. It is local to this computer and not in git.
+- **4. `-SkipPackage` named the build after the current HEAD**, even when the package came from an older commit.
+  - Packaging now writes `Saved\EpicPlaytest\Package\package-source.json`.
+  - `-SkipPackage` takes the commit from it and refuses a package without it.
+- **5. `Docs/Release/EpicPlaytest.md` repaired.** My #133 PowerShell edit had read the UTF-8 file as ANSI and written it back, so `→` and `§` were double-encoded (`â†’`, `Â§`). It was reversed with `iconv -f utf-8 -t windows-1252`; the ASCII content is identical before and after.
+
+**Files changed**
+- `Config/DefaultGame.ini` (`[Staging]` deny list; BaseUrl quoting comment).
+- `Scripts/Release/PrepareEpicPlaytest.ps1` (staging-log check, pak config read-back, quoted ini values, package source stamp).
+- `Scripts/Deploy/DeployCloudStaging.ps1` (connect hint).
+- `Services/StageCraftCloud/docs/RUNBOOK.md` §2.1.
+- `Docs/Release/EpicPlaytest.md` (encoding repaired; §2 table, `-SkipPackage`, §5).
+- `STATE.md`.
+- Local only, not in git: `%LOCALAPPDATA%\Unreal Engine\Engine\Config\UserGame.ini`.
+
+**Verification** (Claude, 2026-12-01)
+- **Leak caught:** the new pak check run on the #133 package (temporary source stamp, `-AllowDirty`) failed with "the pak contains per-developer config: UserEngine.ini". The temporary stamp and release folder were removed.
+- **Per-user layer:** scripted `-game` runs (Editor binaries, `RunGameScripted.ps1`):
+  - unquoted value: `GetIni` printed `BaseUrl = http:`, and the client logged "staying offline";
+  - quoted: `BaseUrl = http://127.0.0.1:8088`, and with `-StageNoWelcome` `StageCraft.Cloud.Status: SignedOut at 'http://127.0.0.1:8088'`.
+- The three edited PowerShell scripts parse with 0 errors.
+- Staging Cloud: `/healthz` 200 and `/readyz` 200; `api` and `postgres` have been healthy for 6 hours.
+- **Fresh clean Shipping build and full prepare run:** see the update below.
+
+**Commit:** uncommitted (working tree). STATE #133 carries `0050661`.
+
+**Known issues / follow-ups**
+- **The MCP token in git.** `Config/UserEngine.ini` is still tracked, so the token is in git history. It only guards a local editor bridge. To stop sharing it, Gevor could `git rm --cached Config/UserEngine.ini` and add it to `.gitignore`; the plugin re-provisions it at editor start. A new token comes from deleting the line, or from `npm run set-token` in `Plugins/UnrealNGGMCP/Source/ThirdParty/unrealngg-mcp/`. Gevor's decision, because it changes how his other computers get the token.
+- **Scripted runs:** in these runs the final `quit` step never fired, and the harness ended the game at its timeout. Earlier steps ran, and restores completed. Not investigated.
+- **Pre-existing mojibake** (from 2026-11-06, not touched): `Scripts/Content/build_starter_stages.ps1` has a double-encoded `§` in a comment.

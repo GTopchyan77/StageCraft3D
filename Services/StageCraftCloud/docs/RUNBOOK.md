@@ -45,8 +45,12 @@ powershell -ExecutionPolicy Bypass -File Scripts\Tests\RunCloudEndToEnd.ps1 -Bas
   redeploys keep them, `-Reset` replaces them.
 - **Health:** `GET /healthz` (process up) and `GET /readyz` (database reachable) both 200; the deploy script checks them from the host.
   `docker compose --project-directory Services/StageCraftCloud/deploy/staging ps` shows `api` healthy, `migrate` and `blobs-init` exited 0.
-- **Connect the game:** start it with `-ini:Game:[/Script/ModularSceneBuilder.StageCloudSubsystem]:BaseUrl=http://127.0.0.1:8088`, or set
-  `BaseUrl` under that section in `Saved/Config/WindowsEditor/Game.ini` (http is accepted only for 127.0.0.1 / localhost).
+- **Connect the game:** start it with `-ini:Game:[/Script/ModularSceneBuilder.StageCloudSubsystem]:BaseUrl=http://127.0.0.1:8088`
+  (editor and `-game` only; Shipping ignores `-ini:`), or put `BaseUrl="http://127.0.0.1:8088"` under that section in
+  `%LOCALAPPDATA%\Unreal Engine\Engine\Config\UserGame.ini`, which is per Windows user and never packaged. http is accepted only
+  for 127.0.0.1 / localhost. **Quote the value:** in an ini file an unquoted `//` starts a comment, so `BaseUrl=http://...`
+  reads as `http:` and the game stays offline. Do not use `Saved/Config/WindowsEditor/Game.ini`: the editor's config flush
+  removes hand-written entries there (STATE.md #134), and do not use `Config/UserGame.ini`: UE packages every `Config/User*.ini`.
 - **Admin:** sign in once, then `docker compose --project-directory Services/StageCraftCloud/deploy/staging exec api node src/cli.ts grant-admin <accountId>`
   (`GET /v1/me` shows the id).
 - **Logs:** `docker compose --project-directory Services/StageCraftCloud/deploy/staging logs -f api` (JSON lines; no tokens, no connection strings).

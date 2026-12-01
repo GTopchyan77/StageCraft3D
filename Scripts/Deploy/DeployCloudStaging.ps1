@@ -83,7 +83,10 @@ Write-Output ''
 Write-Output "StageCraft Cloud staging is up: $Base (image stagecraft-cloud:$Tag)"
 Write-Output "  /healthz ok, /readyz 200, $($Listings.totalMatches) approved listing(s)"
 Write-Output "  Game:   add -ini:Game:[/Script/ModularSceneBuilder.StageCloudSubsystem]:BaseUrl=$Base to the command line,"
-Write-Output "          or set BaseUrl=$Base under [/Script/ModularSceneBuilder.StageCloudSubsystem] in Saved/Config/WindowsEditor/Game.ini"
+# Quoted because an unquoted // in an ini value starts a comment (the game would read 'http:'); the per-user engine layer is
+# never packaged and the editor does not rewrite it, unlike Saved/Config (STATE.md #134).
+Write-Output "          or set BaseUrl=`"$Base`" (quoted) under [/Script/ModularSceneBuilder.StageCloudSubsystem] in"
+Write-Output "          %LOCALAPPDATA%\Unreal Engine\Engine\Config\UserGame.ini"
 Write-Output '  Admin:  sign in once, then'
 Write-Output "          docker compose --project-directory `"$Staging`" exec api node src/cli.ts grant-admin <accountId>"
 Write-Output "  Logs:   docker compose --project-directory `"$Staging`" logs -f api"

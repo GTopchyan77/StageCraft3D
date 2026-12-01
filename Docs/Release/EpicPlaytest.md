@@ -15,7 +15,7 @@ are exported from the portal and sent to each tester privately (section 6).
 
 1. **Organization and product.** The product for StageCraft3D in your organization (an Epic Games Store publishing agreement is
    required for Store artifacts and keys).
-2. **Artifact.** Product â†’ Epic Games Store â†’ *Artifacts and Binaries*: create one artifact for the playtest client, for
+2. **Artifact.** Product → Epic Games Store → *Artifacts and Binaries*: create one artifact for the playtest client, for
    example `StageCraft3D Playtest`. Note its **Artifact ID**. An artifact holds one active binary per platform.
 3. **Launch settings** (asked for by BuildPatchTool, set by the scripts; listed here so the portal values can be checked):
    - App launch: `ModularSceneBuilder.exe` (the stub at the build root; it starts
@@ -29,7 +29,7 @@ are exported from the portal and sent to each tester privately (section 6).
 5. **Download BuildPatchTool** from the same page. The `BuildPatchTool.exe` in the engine (`Engine/Binaries/Win64`, v1.9.0) only
    chunks and installs locally; it has no `UploadBinary` mode. Keep the portal one outside the repository, e.g.
    `C:\Tools\BuildPatchTool\Engine\Binaries\Win64\BuildPatchTool.exe`.
-6. **Player Group.** Product â†’ *Player Groups*: create `StageCraft3D Playtest` and grant it access to the **Stage** sandbox (and
+6. **Player Group.** Product → *Player Groups*: create `StageCraft3D Playtest` and grant it access to the **Stage** sandbox (and
    its deployment). Private Dev and Stage sandboxes are reachable only by organization members and Player Group members.
 
 ## 2. Build and rehearse (this computer)
@@ -47,8 +47,9 @@ What it does, in order, and what stops it:
 |---|---|
 | Source state | `Source`, `Config`, `Content`, `Plugins` or the `.uproject` have uncommitted changes (`-AllowDirty` builds anyway, and the upload script then refuses that build). |
 | Cloud address | `[/Script/ModularSceneBuilder.StageCloudSubsystem] BaseUrl` in `Config/DefaultGame.ini` is set but not a public `https://` address, or that address does not answer `/healthz` (section 5). |
-| Package | `BuildAndRunStandalone.ps1 -Config Shipping -Clean -NoLaunch` into `Saved\EpicPlaytest\Package` fails. |
+| Package | `BuildAndRunStandalone.ps1 -Config Shipping -Clean -NoLaunch` into `Saved\EpicPlaytest\Package` fails, or staging logs a config file that `[Staging]` neither allows nor denies (UE stages those with only a warning). It writes `package-source.json` (commit) next to the package. |
 | Contents | the stub, the Shipping binary, the `.pak` files or the Visual C++ runtime installer are missing. |
+| Pak config | the project `Config/*.ini` read back from the pak with UnrealPak include a `User*.ini` (per-developer files; `UserEngine.ini` carries the editor MCP AuthToken), or the packaged `BaseUrl` differs from `Config/DefaultGame.ini` (a stale package). An unquoted `//` in `BaseUrl` is refused before packaging (section 5). |
 | Shipping scan | the Shipping binary contains a dev-only command (`StageCraft.Shop.TopUp`, `StageCraft.Profile.Grant`, `StageCraft.Profile.Reset`, `StageCraft.Licence.DevAssumePro`, `StageCraft.Cloud.LogBrowserUrls`, `StageCraft.Workspace.Press`; dev `UFUNCTION`s such as `DevGrantCurrency` keep their reflected name but their Shipping body does nothing), or the control string is missing. |
 | Symbols | none: `.pdb` files and `Manifest_*.txt` go into `FileIgnoreList.txt` and are not shipped; the `.pdb` files are copied to `Releases\<version>\Symbols` for crash symbolication. Keep that folder for as long as the build is in testers' hands. |
 | Launcher rehearsal | the engine's BuildPatchTool `ChunkBuildDirectory` (same launch and prerequisite settings as the upload) or `InstallManifest` fails, a shipped file does not come back byte for byte, or a kept-back file comes back. |
@@ -58,7 +59,8 @@ It ends with `READY <BuildVersion>` and writes `Saved\EpicPlaytest\Releases\<Bui
 the Shipping binary's SHA-256, launch and prerequisite settings, every check). `BuildVersion` defaults to
 `playtest-<yyyyMMdd-HHmm>-<commit>-Windows`. Epic requires it to be unique per artifact.
 
-`-SkipPackage` re-runs the checks on the existing package.
+`-SkipPackage` re-runs the checks on the existing package. The version then names the commit in `package-source.json`, not the
+current checkout, and a package without that file is refused.
 
 The rehearsal starts the game once as this Windows user. Shipping keeps its user data in
 `%LOCALAPPDATA%\ModularSceneBuilder\Saved`, which earlier Shipping packages share.
@@ -90,7 +92,7 @@ afterwards, or `Remove-Item Env:EPIC_BPT_CLIENT_SECRET`.
 
 ## 4. Make it playable for the playtest only (portal)
 
-1. *Artifacts and Binaries* â†’ the playtest artifact â†’ the uploaded `BuildVersion` â†’ set it **active** for Windows and label it
+1. *Artifacts and Binaries* → the playtest artifact → the uploaded `BuildVersion` → set it **active** for Windows and label it
    for the **Stage** sandbox (labels are added after the binary is active). Never label it for the Live (public) sandbox; the
    scripts cannot, because labelling stays a manual portal step (BuildPatchTool labelling is not available to self-service
    organizations).
@@ -108,7 +110,14 @@ The client reads `[/Script/ModularSceneBuilder.StageCloudSubsystem] BaseUrl` onc
   `UE_SERVER || !UE_BUILD_SHIPPING`.
 - So the portal's App arguments cannot point testers at a server. The address in `Config/DefaultGame.ini` at packaging time is
   the address testers get.
-- The local `Saved/Config/WindowsEditor/Game.ini` override only affects the editor and `-game` runs on this computer.
+- **Quote the address.** In an ini file an unquoted `//` starts a comment: `BaseUrl=https://host` reaches the game as
+  `https:`, and the client stays offline ("not a usable https address"). Write `BaseUrl="https://host"`. The prepare
+  script refuses an unquoted one. (`-ini:` on the command line does not go through the file parser, which is why it worked.)
+- **Local development address:** `%LOCALAPPDATA%\Unreal Engine\Engine\Config\UserGame.ini` with
+  `[/Script/ModularSceneBuilder.StageCloudSubsystem]` and `BaseUrl="http://127.0.0.1:8088"`. This per-Windows-user engine layer
+  is read by the editor and `-game` runs, is never packaged, and the editor does not rewrite it.
+  - Not `Saved/Config/WindowsEditor/Game.ini`: the editor's config flush removed the entry there during a cook (#134).
+  - Not `Config/UserGame.ini`: UE packages every `Config/User*.ini` that `[Staging]` does not deny.
 
 **Offline playtest (today's default, `BaseUrl=` empty).** No accounts and nothing is sent. The marketplace is the local community
 folder and the shop uses local credits. Licences are not verified online, so testers have the free tier.
@@ -121,10 +130,10 @@ folder and the shop uses local credits. Licences are not verified online, so tes
 What it takes:
 1. Gevor's decisions D1-D7 in `Services/StageCraftCloud/docs/RUNBOOK.md`: company and Stripe account, OIDC provider, AWS
    account / region / domain / certificate.
-2. A deployment in production mode (`NODE_ENV=production`; RUNBOOK Â§4). Its configuration check refuses dev sign-in, fake
-   payments, local blobs, SQLite and `http`. Use Stripe **test mode** (RUNBOOK Â§3) for the playtest, so no tester pays real money.
+2. A deployment in production mode (`NODE_ENV=production`; RUNBOOK §4). Its configuration check refuses dev sign-in, fake
+   payments, local blobs, SQLite and `http`. Use Stripe **test mode** (RUNBOOK §3) for the playtest, so no tester pays real money.
 3. `/healthz` and `/readyz` answering on the public `https://` host.
-4. `Config/DefaultGame.ini`: `BaseUrl=https://<cloud host>` (an address, not a secret). Commit it, then run section 2 again.
+4. `Config/DefaultGame.ini`: `BaseUrl="https://<cloud host>"`, quoted (an address, not a secret). Commit it, then run section 2 again.
    The prepare script refuses an `http` or loopback address and an address that does not answer `/healthz`.
 5. Check the payment terms of the Epic Games Store agreement before real-money listings leave Stripe test mode.
 
@@ -132,10 +141,10 @@ What it takes:
 
 1. Collect each tester's **Epic Account ID** (Epic account settings) and add them to the `StageCraft3D Playtest` Player Group.
    Keys do nothing for an account without sandbox access.
-2. Portal â†’ Epic Games Store â†’ *Access Keys*: generate testing keys for the Stage sandbox, one per tester (over 5,000 needs
+2. Portal → Epic Games Store → *Access Keys*: generate testing keys for the Stage sandbox, one per tester (over 5,000 needs
    Epic's approval). Export them to a file **outside the repository**, and send each key to one tester through a private
-   channel. Keep a sheet of key â†’ tester, so a leaked key can be traced and revoked.
-3. Tester: restart the Epic Games Launcher (access applies after a restart), then profile â†’ *Redeem Code*, then install
+   channel. Keep a sheet of key → tester, so a leaked key can be traced and revoked.
+3. Tester: restart the Epic Games Launcher (access applies after a restart), then profile → *Redeem Code*, then install
    StageCraft3D from the Library. The launcher installs the Visual C++ runtime the first time.
 4. To remove a tester, take them out of the Player Group. Their key stops working for the Stage sandbox.
 

@@ -55,6 +55,10 @@ function Read-IniValue([string]$Path, [string]$Section, [string]$Key) {
 		if ($Trimmed.StartsWith('[')) { $InSection = ($Trimmed -eq "[$Section]"); continue }
 		if ($InSection -and $Trimmed -match "^$([regex]::Escape($Key))\s*=(.*)$") { $Value = $Matches[1].Trim() }
 	}
+	if ($null -eq $Value) { return $null }
+	# The engine treats an unquoted // in a value as the start of a comment, so BaseUrl=https://host reaches the game as 'https:'.
+	if ($Value.StartsWith('"') -and $Value.EndsWith('"') -and $Value.Length -ge 2) { return $Value.Substring(1, $Value.Length - 2) }
+	if ($Value.Contains('//')) { Fail "$Key in $Path is '$Value' without quotes; the engine reads everything after // as a comment. Write $Key=`"$Value`"." }
 	return $Value
 }
 
@@ -81,6 +85,13 @@ if ($Dirty.Count -gt 0 -and -not $AllowDirty) {
 	Fail "uncommitted changes in Source/Config/Content/Plugins ($($Dirty.Count) paths, e.g. '$($Dirty[0].Trim())'). Commit them, or pass -AllowDirty for a build that is not for testers."
 }
 $DirtyTag = if ($Dirty.Count -gt 0) { '-dirty' } else { '' }
+# A reused package is named after the source it was built from, not after whatever is checked out now.
+$SourceStamp = Join-Path $PackageDir 'package-source.json'
+if ($SkipPackage) {
+	if (-not (Test-Path $SourceStamp)) { Fail "-SkipPackage: $PackageDir has no package-source.json (not packaged by this script). Package again." }
+	$Stamp = Get-Content -Raw $SourceStamp | ConvertFrom-Json
+	$Commit = $Stamp.commit; $DirtyTag = $Stamp.dirtyTag
+}
 if (-not $BuildVersion) { $BuildVersion = "playtest-$(Get-Date -Format 'yyyyMMdd-HHmm')-$Commit$DirtyTag-Windows" }
 if ($BuildVersion -notmatch '^[A-Za-z0-9._+-]{1,100}$') { Fail "BuildVersion '$BuildVersion' must be letters, digits and . _ + - only" }
 $ReleaseDir = Join-Path $Project "Saved\EpicPlaytest\Releases\$BuildVersion"
@@ -111,6 +122,11 @@ if (-not $BaseUrl) {
 if (-not $SkipPackage) {
 	& (Join-Path $Project 'BuildAndRunStandalone.ps1') -Config Shipping -Clean -NoLaunch -OutputDir $PackageDir -EngineDir $Engine
 	if (-not $?) { Fail 'packaging' }
+	[ordered]@{ commit = $Commit; dirtyTag = $DirtyTag; packagedAt = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content -Encoding UTF8 $SourceStamp
+	# UE stages any Config/*.ini that [Staging] does not list, with only a warning; an unlisted file could carry a developer secret.
+	$StageLog = Join-Path $Project 'Saved\StandaloneBuild\Logs\BuildCookRun-Shipping.log'
+	$Unlisted = @(Select-String -Path $StageLog -Pattern "will be staged, but is not explicitly allowed or denied" -ErrorAction SilentlyContinue)
+	if ($Unlisted.Count -gt 0) { Fail "staging included a config file that [Staging] does not list: $($Unlisted[0].Line.Trim())" }
 }
 
 # --- 4. Package contents ---
@@ -121,6 +137,26 @@ foreach ($Rel in @($AppLaunch, $ShippingRel, $PrereqRel)) {
 $Paks = @(Get-ChildItem (Join-Path $BuildRoot "$ProjectName\Content\Paks") -Filter *.pak -ErrorAction SilentlyContinue)
 if ($Paks.Count -eq 0) { Fail 'the package has no .pak files' }
 Pass "package has the launcher stub, the Shipping binary, $($Paks.Count) pak file(s) and the Visual C++ runtime installer"
+
+# What testers really get is the project config inside the pak, so it is read back from there: no per-developer User*.ini
+# (UserEngine.ini carries the editor MCP AuthToken), and the packaged Cloud address must be the one checked above.
+$UnrealPak = Join-Path $Engine 'Engine\Binaries\Win64\UnrealPak.exe'
+$PakConfigDir = Join-Path $ReleaseDir 'PakConfig'
+if (Test-Path $PakConfigDir) { Remove-Item -Recurse -Force $PakConfigDir }
+New-Item -ItemType Directory -Force $PakConfigDir | Out-Null
+foreach ($Pak in $Paks) {
+	$ErrorActionPreference = 'Continue'
+	& $UnrealPak $Pak.FullName -Extract $PakConfigDir "-Filter=$ProjectName/Config/*" 2>&1 | Out-Null
+	$ErrorActionPreference = 'Stop'
+}
+$PackedConfigs = @(Get-ChildItem (Join-Path $PakConfigDir "$ProjectName\Config") -Recurse -Filter *.ini -ErrorAction SilentlyContinue)
+if ($PackedConfigs.Count -eq 0) { Fail "no $ProjectName/Config/*.ini could be read back from the pak (UnrealPak -Extract)" }
+$UserConfigs = @($PackedConfigs | Where-Object { $_.Name -like 'User*.ini' })
+if ($UserConfigs.Count -gt 0) { Fail "the pak contains per-developer config: $($UserConfigs.Name -join ', '). Deny it under [Staging] in Config/DefaultGame.ini." }
+$PackedUrl = "$(Read-IniValue (Join-Path $PakConfigDir "$ProjectName\Config\DefaultGame.ini") $CloudSection 'BaseUrl')".Trim()
+if ($PackedUrl -ne $BaseUrl) { Fail "the packaged Cloud BaseUrl is '$PackedUrl' but Config holds '$BaseUrl': the package is stale. Package again." }
+Pass "pak config: $($PackedConfigs.Count) project ini files, no User*.ini, packaged BaseUrl '$PackedUrl'"
+Remove-Item -Recurse -Force $PakConfigDir
 
 $Bytes = [IO.File]::ReadAllBytes($ShippingExe)
 # Rules.md economy rule 9 and every DevelopmentOnly command since: compiled out of Shipping. The control proves the scan reads
