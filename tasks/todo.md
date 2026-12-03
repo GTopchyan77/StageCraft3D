@@ -980,3 +980,14 @@ Gevor's choices: automation tests on a harness game instance (not AFunctionalTes
 - [ ] Gevor: talk to the assistant, save, open another stage, open the saved one again (and after a restart); the chat comes back with SHOW ME on answers
 - [x] Restored lines set apart (STATE.md #126): GetRestoredMessageCount (set on restore, lowered as old lines drop past 200, 0 after CLEAR); the panel draws SAVED WITH THIS STAGE above them and THIS SESSION before newer lines; measured before: nothing recorded which lines came from the file (4 new checks failed on a stub); Assistant.SceneConversation +10 checks, two mutations caught
 - [ ] Follow-up (decided against for now, ADR 0016 §9): CLEAR or opening another scene asking to save when the conversation is all that changed
+
+## Phase 69 - Physical head motion and the Lighting AI layer (requested by Gevor 2026-12-03; STATE.md #141; ADR 0038)
+- [x] L0: ADR 0038 accepted with Gevor's answers (slew follows DMX input, AI below the programmer, cues leave the AI out with an explicit Bake, free tier); 500-fixture baseline (RunFixtureBench.ps1 -Move 1/0)
+- [ ] L1: StageHeadMotion pure model (speed/acceleration-limited, no overshoot, reversal, range edges, dt spikes, zero speed snaps) + unit tests
+- [ ] L2: UStageFixtureMotionSubsystem, commanded/physical split, fixture data speeds + GDTF (spec-checked) + MSpeed attribute, Motion inspector rows; bench within ADR 0038 §7 budget; -game screenshots mid-move
+- [ ] L3: dimmer curve, incandescent lag, haze-driven beam scattering, moving-caster limit on physical motion
+- [ ] L4: Lighting AI mix layer (below programmer), per-attribute takeover, release blend, weight, External refusal, recording without the AI, Bake AI
+- [ ] L5: Track (stage item or point, SolvePanTilt, event-driven re-aim, target destroyed releases)
+- [ ] L6: Moods (UStageLightingMood assets, deterministic role assigner), sweep and audio through the effects engine
+- [ ] L7: remote actions (OSC/MIDI, Pro remote), Lighting AI panel, scene format bump
+- [ ] L8: Shipping gate (PrepareEpicPlaytest.ps1)

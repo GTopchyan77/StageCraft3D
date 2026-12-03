@@ -14,6 +14,7 @@
     powershell -ExecutionPolicy Bypass -File Scripts\Bench\RunFixtureBench.ps1
     powershell -ExecutionPolicy Bypass -File Scripts\Bench\RunFixtureBench.ps1 -Counts 50,200,500 -Seconds 15 -Fade 2
     powershell -ExecutionPolicy Bypass -File Scripts\Bench\RunFixtureBench.ps1 -Zoom 0
+    powershell -ExecutionPolicy Bypass -File Scripts\Bench\RunFixtureBench.ps1 -Counts 500 -Move 0
     powershell -ExecutionPolicy Bypass -File Scripts\Bench\RunFixtureBench.ps1 -Effects 1 -Audio
     powershell -ExecutionPolicy Bypass -File Scripts\Bench\RunFixtureBench.ps1 -Item DA_Fixture_Spot470
     powershell -ExecutionPolicy Bypass -File Scripts\Bench\RunFixtureBench.ps1 -TestBarCells 64
@@ -24,6 +25,8 @@ param(
     [double]$Fade = 2,
     # 1 = the looks differ in zoom too (worst case: every cone change rebuilds the light); 0 = zoom fixed.
     [ValidateSet(0, 1)][int]$Zoom = 1,
+    # 1 = the looks differ in pan and tilt (heads move); 0 = heads still, so the cost of moving them is measured apart (ADR 0038 L0).
+    [ValidateSet(0, 1)][int]$Move = 1,
     # Fixture data asset to bench (e.g. DA_MovingHead_Test, DA_Fixture_Spot470); empty takes the catalog's first fixture.
     [string]$Item = '',
     # Grand Master during the run: below 1 every fade frame goes through the full mix (HTP, LTP, masters; ADR 0026 section 6).
@@ -63,7 +66,7 @@ if (Get-Process -Name 'UnrealEditor*' -ErrorAction SilentlyContinue) {
 }
 
 $Log = Join-Path $ProjectRoot "Saved\Logs\$($Project.BaseName).log"
-$BenchCommand = "StageCraft.Bench.Fixtures $($Counts -join ' ') Seconds=$Seconds Fade=$Fade Zoom=$Zoom GM=$GM Effects=$Effects"
+$BenchCommand = "StageCraft.Bench.Fixtures $($Counts -join ' ') Seconds=$Seconds Fade=$Fade Zoom=$Zoom Move=$Move GM=$GM Effects=$Effects"
 if ($TestBarCells -gt 0) { $Item = 'Pixels' }
 if ($Item) { $BenchCommand += " Item=$Item" }
 if ($DMXOut) { $BenchCommand += " DMXOut=1" }

@@ -12537,10 +12537,63 @@ All times in ms.
   - downloading from itch.io and installing;
   - the shortcut and taskbar icons on a machine that installed the game (Windows caches icons; an earlier install may show the old icon until its icon cache refreshes).
 
-**Commit:** uncommitted (working tree).
+**Commit:** `31e44d6`.
 
 **Known issues / follow-ups**
 - **Stub version info.** The `StageCraft3D.exe` stub's version info still says Product name `BootstrapPackagedGame`: UAT copies only the icon onto the engine's bootstrap exe, not its version strings. It is visible only in the file's Properties > Details. Not changed.
 - **Gevor:**
   - upload `Design/StageCraft3D_Cover.png` as the cover on https://itch.io/game/edit/5500987;
   - the #138 page follow-ups (visibility, empty External file on 5500938).
+
+## #141 — Phase 69 L0: ADR 0038 (physical head motion and the Lighting AI layer) accepted; 500-fixture baseline (2026-12-03)
+
+**What & why**
+- **Request.** Gevor asked (2026-12-03) for fixtures that move and light like real stage lighting (pan/tilt limits, slew and inertia, beam and lamp behaviour) and an automated "Lighting AI" layer (tracking, moods, sweeps, audio) that user, DMX, MIDI and OSC control can take over from or blend with. The lighting, fixture, DMX, GDTF/MVR, effects, audio and remote modules were inspected first, with no edits; a phased plan was proposed.
+- **Found.**
+  - Most of the beam realism already exists: zoom, frost, field ratio, light-function shaping, colour science, photometrics, the shadow budget.
+  - The output mix (ADR 0025–0027) and audio-reactive effects (ADR 0029) cover sweeps and beat response.
+  - Real gaps:
+    - heads snap, because `ApplyOutputs` writes pan and tilt straight onto the pivots and no data or import carries a speed;
+    - there is no automation layer with takeover rules;
+    - lamps respond instantly.
+- **Gevor's decisions** (2026-12-03, "Go with your recommendations, free tier, start L0"):
+  1. Slew follows DMX input as well; DMX output stays the commanded value.
+  2. The Lighting AI layer sits below the programmer, so a manual touch wins per attribute.
+  3. Cues and palettes record without the AI; an explicit Bake AI copies it into the programmer.
+  4. The feature is free (remote control of it stays Pro, as MIDI/OSC is).
+- **ADR 0038 (accepted):**
+  - `Attributes` stays the commanded value. A transient physical head state chases it through a pure `StageHeadMotion` model (speed and acceleration limits, no overshoot, range-aware, frame-time spikes clamped, zero speed snaps), owned by a new `UStageFixtureMotionSubsystem` that ticks only while a head travels.
+  - Fixture data and the GDTF import gain speeds, mapped only from fields the GDTF specification defines (checked in L2). An optional MSpeed attribute scales them.
+  - Smaller items: lamp response and a haze-driven beam scattering value.
+  - A Lighting AI mix layer between playback and programmer, written only through `UShowControlSubsystem`, with a release blend and a weight. It is refused under External DMX.
+  - Track, moods (data assets plus a deterministic role assigner), and sweeps and music through the existing effects engine.
+  - Phases L0–L8, each with acceptance checks; the Shipping gate comes only at L8.
+- **L0 baseline** (`Scripts/Bench/RunFixtureBench.ps1 -Counts 500 -Seconds 10 -Fade 2`, 500 `DA_Fixture_Beam`, Development `-game`, Gevor's Kmidden editor open and idle; ADR 0038 §7):
+
+  | Run | Idle frame mean (p95) | Crossfade frame mean (p95) | Crossfade game thread | Show tick |
+  |---|---|---|---|---|
+  | Move 1, run 1 | 15.52 (20.18) ms | 18.71 (24.00) ms | 17.01 ms | 7.02 ms |
+  | Move 0 | 13.30 (15.76) ms | 13.55 (16.24) ms | 7.63 ms | 2.80 ms |
+  | Move 1, run 2 | 13.76 (17.18) ms | 18.36 (22.81) ms | 16.97 ms | 6.93 ms |
+
+  - Moving heads cost about 4.8 ms a frame, all on the game thread. It agrees with #109 (17.3–18.6 ms).
+  - L2's budget: the moving crossfade within 5 % (≤ 19.3 ms) when moves end within the fade, and idle and still heads unchanged.
+- **Bench script.** `RunFixtureBench.ps1` gains `-Move 0|1`, passing the benchmark's existing `Move=` option (it could only be typed in the console before).
+
+**Files changed**
+- `Docs/ADR/0038-head-motion-and-lighting-ai.md` (new, accepted).
+- `Scripts/Bench/RunFixtureBench.ps1`: `-Move` parameter and example.
+- `tasks/todo.md`: Phase 69 (L0 ticked, L1–L8 open).
+- `STATE.md`: this entry; #140 carries `31e44d6`.
+- No source, config, Blueprint, asset or map change.
+
+**Verification** (Claude, 2026-12-03)
+- Three bench runs completed (CSVs `Saved/StageCraft/Benchmarks/FixtureBench_20261203-172744.csv`, `-172853.csv`, `-172947.csv`). The `-Move 0` run's start line says "pan/tilt fixed", so the new parameter reached the benchmark.
+- `Saved/Config/WindowsEditor/GameUserSettings.ini` was backed up before the runs and is unchanged afterwards.
+- No code change, so no build or test suite was needed.
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- L1 next: `StageHeadMotion` and its unit tests (ADR 0038 §2.1, §8).
+- The baseline was taken with another UE editor open; L2's A/B repeats it in the same session rather than comparing with these numbers alone.
