@@ -231,6 +231,13 @@ bool FStageFixturesBuilderTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Control keeps its slot without an attribute"), Control && !Control->Attribute.IsValid() && Control->Label == TEXT("Control1"));
 	TestTrue(TEXT("Moving head with pan and tilt"), Standard->bHasPanTilt && Standard->SupportsAttribute(Attribute_Pan) && Standard->SupportsAttribute(Attribute_Zoom));
 	TestTrue(TEXT("Category from the kind"), Standard->CategoryTag == Category_Lighting_MovingHead);
+	{
+		const FStageHeadLimits Limits = Standard->GetHeadLimits();
+		TestTrue(TEXT("Pan motor from the file"), Standard->PanSpeedDegPerSec == Limits.Pan.MaxSpeedDegPerSec
+			&& FMath::IsNearlyEqual(Limits.Pan.MaxSpeedDegPerSec, 270.0, 0.01) && FMath::IsNearlyEqual(Limits.Pan.MaxAccelDegPerSec2, 900.0, 0.1));
+		TestTrue(TEXT("Tilt motor from the kind"), Standard->TiltSpeedDegPerSec < 0.f
+			&& Limits.Tilt.MaxSpeedDegPerSec == 200.0 && Limits.Tilt.MaxAccelDegPerSec2 == 600.0);
+	}
 	TestEqual(TEXT("Manufacturer"), Standard->Specs.Manufacturer.ToString(), FString(TEXT("StageCraft")));
 	TestEqual(TEXT("Gobos from the wheel"), Standard->GoboWheel.Num(), Spot.Capabilities.GoboWheel.Num());
 	TestTrue(TEXT("Model sizes give the head"), Standard->Body.HeadSizeCm.Equals(Spot.Capabilities.HeadSizeCm.ComponentMax(FVector(1.0)), 0.01));

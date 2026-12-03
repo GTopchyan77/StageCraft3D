@@ -66,13 +66,24 @@ void UStageFixtureMotionSubsystem::Tick(float DeltaTime)
 	Travelling = MoveTemp(StillTravelling);
 	RefreshTickType();
 
-	if (!Moved.IsEmpty())
+	if (Moved.IsEmpty())
 	{
-		OnHeadsMoved.Broadcast(Moved);
+		return;
 	}
+	for (const TObjectKey<AActor>& Key : Moved)
+	{
+		const FHead* Head = Heads.Find(Key);
+		if (Head && Head->Owner.IsValid() && Head->OnMoved.IsBound())
+		{
+			const FStageHeadState State = Head->State;
+			const FStageHeadMovedDelegate Callback = Head->OnMoved;
+			Callback.Execute(State);
+		}
+	}
+	OnHeadsMoved.Broadcast(Moved);
 }
 
-bool UStageFixtureMotionSubsystem::RegisterHead(const AActor& Owner, const FStageHeadLimits& Limits, double Pan, double Tilt)
+bool UStageFixtureMotionSubsystem::RegisterHead(const AActor& Owner, const FStageHeadLimits& Limits, double Pan, double Tilt, FStageHeadMovedDelegate OnMoved)
 {
 	if (!FMath::IsFinite(Pan) || !FMath::IsFinite(Tilt))
 	{
@@ -93,6 +104,7 @@ bool UStageFixtureMotionSubsystem::RegisterHead(const AActor& Owner, const FStag
 		Head = &Heads.Add(Key);
 	}
 	Head->Owner = &Owner;
+	Head->OnMoved = MoveTemp(OnMoved);
 	Head->Limits = StageHeadMotion::SanitizeLimits(Limits);
 	Head->State = StageHeadMotion::MakeAtRest(Head->Limits, Pan, Tilt);
 	UpdateTravelling(Key, *Head);

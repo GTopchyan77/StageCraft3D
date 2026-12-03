@@ -18,6 +18,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "Misc/AutomationTest.h"
 #include "Subsystems/ShowControlSubsystem.h"
+#include "Subsystems/StageFixtureMotionSubsystem.h"
 
 namespace StageFixturePlaybackTests
 {
@@ -131,8 +132,15 @@ bool FStageFixturePanTiltTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	UStageFixtureMotionSubsystem* Motion = Scope.World->GetSubsystem<UStageFixtureMotionSubsystem>();
 	const auto ExpectWorldFollowsAttributes = [&](const TCHAR* What)
 	{
+		// The head travels at its motor's limits (ADR 0038 §2.2): let it arrive before checking the pivots.
+		for (int32 Step = 0; Motion && Motion->GetTravellingCount() > 0 && Step < 600; ++Step)
+		{
+			Motion->Tick(1.f / 60.f);
+		}
+		TestTrue(*FString::Printf(TEXT("%s: the head settled"), What), !Fixture->IsHeadTravelling());
 		// The pivots hold the attributes, and each world transform is the relative one on top of the parent's current world one.
 		TestTrue(*FString::Printf(TEXT("%s: pan pivot holds the pan"), What),
 			PanPivot->GetRelativeRotation().Equals(FRotator(0.0, Fixture->GetAttribute(StageCraftTags::Attribute_Pan), 0.0), 1e-3));

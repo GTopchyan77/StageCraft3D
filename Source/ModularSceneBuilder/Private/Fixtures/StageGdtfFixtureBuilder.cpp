@@ -302,6 +302,16 @@ namespace StageGdtfFixtureBuilder
 		Data.bHasPanTilt = Capabilities.bHasPanTilt;
 		Data.PanLimits = FVector2D(FMath::Min(Capabilities.PanLimits.X, Capabilities.PanLimits.Y), FMath::Max(Capabilities.PanLimits.X, Capabilities.PanLimits.Y));
 		Data.TiltLimits = FVector2D(FMath::Min(Capabilities.TiltLimits.X, Capabilities.TiltLimits.Y), FMath::Max(Capabilities.TiltLimits.X, Capabilities.TiltLimits.Y));
+		if (Capabilities.PanSpeedDegPerSec > 0.f)
+		{
+			Data.PanSpeedDegPerSec = Capabilities.PanSpeedDegPerSec;
+			Data.PanAccelDegPerSec2 = Capabilities.PanAccelDegPerSec2;
+		}
+		if (Capabilities.TiltSpeedDegPerSec > 0.f)
+		{
+			Data.TiltSpeedDegPerSec = Capabilities.TiltSpeedDegPerSec;
+			Data.TiltAccelDegPerSec2 = Capabilities.TiltAccelDegPerSec2;
+		}
 
 		const FBodyLayout Body = MakeBodyLayout(Capabilities, FixtureKind);
 		Data.Mesh = BaseMesh;

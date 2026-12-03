@@ -12,6 +12,12 @@
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnStageHeadsMoved, TConstArrayView<TObjectKey<class AActor>>);
 
 /**
+ * Tells one head's owner that its physical angles changed in a tick, with the head's new state (a copy: the owner may command,
+ * snap or unregister the head from inside). Bound by the owner when it registers (ALightingFixtureActor moves its pivots here).
+ */
+DECLARE_DELEGATE_OneParam(FStageHeadMovedDelegate, const FStageHeadState&);
+
+/**
  * Physical head motion for one world (Docs/ADR/0038 §2.2): the motor state of every registered moving head, chasing the angles
  * it is commanded.
  *
@@ -56,10 +62,12 @@ public:
 	//~ End FTickableGameObject Interface
 
 	/**
-	 * Starts tracking Owner's head at rest on Pan and Tilt (clamped to Limits). Registering an owner again replaces its limits
-	 * and snaps it to the new angles. Fails, logging why, for a non-finite angle or when MaxHeads heads are already registered.
+	 * Starts tracking Owner's head at rest on Pan and Tilt (clamped to Limits). OnMoved, if bound, is called after every tick that
+	 * moved the head; never for SnapHead or registration, because the owner places a snapped head itself. Registering an owner
+	 * again replaces its limits and callback and snaps it to the new angles.
+	 * Fails, logging why, for a non-finite angle or when MaxHeads heads are already registered.
 	 */
-	bool RegisterHead(const class AActor& Owner, const FStageHeadLimits& Limits, double Pan, double Tilt);
+	bool RegisterHead(const class AActor& Owner, const FStageHeadLimits& Limits, double Pan, double Tilt, FStageHeadMovedDelegate OnMoved = FStageHeadMovedDelegate());
 
 	/** Stops tracking Owner's head. Unknown owners are ignored, so EndPlay may call it unconditionally. Idempotent. */
 	void UnregisterHead(const class AActor& Owner);
@@ -71,7 +79,7 @@ public:
 	 */
 	bool CommandHead(const class AActor& Owner, double Pan, double Tilt);
 
-	/** Puts Owner's head at rest on new angles at once, stopping any travel. Returns false for an unknown owner. */
+	/** Puts Owner's head at rest on new angles at once, stopping any travel, without calling its OnMoved. Returns false for an unknown owner. */
 	bool SnapHead(const class AActor& Owner, double Pan, double Tilt);
 
 	/** New motor limits or ranges for Owner's head (StageHeadMotion::ApplyLimits). Returns false for an unknown owner. */
@@ -86,7 +94,10 @@ public:
 	int32 GetHeadCount() const { return Heads.Num(); }
 	int32 GetTravellingCount() const { return Travelling.Num(); }
 
-	/** Broadcast once per tick with the heads whose angles changed in it. A listener may command, snap or unregister heads. */
+	/**
+	 * Broadcast once per tick with the heads whose angles changed in it, after their OnMoved callbacks. A listener may command,
+	 * snap or unregister heads.
+	 */
 	FOnStageHeadsMoved OnHeadsMoved;
 
 private:
@@ -95,6 +106,7 @@ private:
 		TWeakObjectPtr<const class AActor> Owner;
 		FStageHeadLimits Limits;
 		FStageHeadState State;
+		FStageHeadMovedDelegate OnMoved;
 	};
 
 	/** Adds Key to the travelling list if its head is not settled, or removes it if it is, and updates the tick type. */

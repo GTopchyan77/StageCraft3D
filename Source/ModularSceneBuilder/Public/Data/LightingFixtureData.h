@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Data/BaseItemData.h"
+#include "Show/StageHeadMotion.h"
 #include "LightingFixtureData.generated.h"
 
 /** Fixture type, for the catalog, the assistant ("all the washes") and reports. New types are appended: assets store the name. */
@@ -545,6 +546,39 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Motion", meta = (EditCondition = "bHasPanTilt"))
 	FVector2D TiltLimits = FVector2D(-135.0, 135.0);
+
+	/**
+	 * Top pan speed of the motor (Docs/ADR/0038 §2.3), degrees per second. -1 (the default) takes the typical value for the
+	 * fixture's kind (GetHeadLimits), so assets saved before the motor model move realistically without being re-saved; 0 makes
+	 * the head snap to every command, as before; a positive value is this fixture's own. GDTF imports fill it from RealFade.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Motion", meta = (EditCondition = "bHasPanTilt", ClampMin = "-1"))
+	float PanSpeedDegPerSec = -1.f;
+
+	/** Top tilt speed, degrees per second; -1, 0 and positive values as for PanSpeedDegPerSec. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Motion", meta = (EditCondition = "bHasPanTilt", ClampMin = "-1"))
+	float TiltSpeedDegPerSec = -1.f;
+
+	/**
+	 * Pan acceleration and braking, degrees per second squared. -1 takes the kind's value; 0 means unlimited (the head starts
+	 * and stops at full speed). GDTF imports fill it from RealAcceleration.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Motion", meta = (EditCondition = "bHasPanTilt", ClampMin = "-1"))
+	float PanAccelDegPerSec2 = -1.f;
+
+	/** Tilt acceleration and braking, degrees per second squared; -1, 0 and positive values as for PanAccelDegPerSec2. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Motion", meta = (EditCondition = "bHasPanTilt", ClampMin = "-1"))
+	float TiltAccelDegPerSec2 = -1.f;
+
+	/**
+	 * The motor limits the physical head moves under (StageHeadMotion): the pan and tilt ranges, and the speeds and
+	 * accelerations with every -1 (or any negative or non-finite value) resolved to the kind's typical value.
+	 *
+	 * Typical values, taken from common fixtures' full-range move times: a beam turns 540° in about 2.3 s (270°/s, 900°/s²), a
+	 * spot or hybrid in about 3 s (200°/s, 600°/s²), a wash in about 3.7 s (160°/s, 450°/s²); any other kind with pan and tilt
+	 * uses the spot's values. A fixture without pan and tilt has no motor: every speed is 0.
+	 */
+	FStageHeadLimits GetHeadLimits() const;
 
 	/** Part that rotates with pan, attached at PanPivotOffset. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Motion", meta = (AssetBundles = "Game", EditCondition = "bHasPanTilt"))

@@ -490,6 +490,45 @@ const FStagePrism* ULightingFixtureData::GetPrism(int32 Slot) const
 	return Slot > 0 && Prisms.IsValidIndex(Slot - 1) ? &Prisms[Slot - 1] : nullptr;
 }
 
+FStageHeadLimits ULightingFixtureData::GetHeadLimits() const
+{
+	struct FKindMotor
+	{
+		double Speed;
+		double Accel;
+	};
+	const FKindMotor Kind = [this]() -> FKindMotor
+	{
+		switch (FixtureKind)
+		{
+		case EStageFixtureKind::MovingHeadBeam:
+			return { 270.0, 900.0 };
+		case EStageFixtureKind::MovingHeadWash:
+			return { 160.0, 450.0 };
+		default:
+			return { 200.0, 600.0 };
+		}
+	}();
+	const auto Resolve = [](float Value, double KindValue)
+	{
+		return FMath::IsFinite(Value) && Value >= 0.f ? double(Value) : KindValue;
+	};
+
+	FStageHeadLimits Limits;
+	Limits.Pan.MinDegrees = PanLimits.X;
+	Limits.Pan.MaxDegrees = PanLimits.Y;
+	Limits.Tilt.MinDegrees = TiltLimits.X;
+	Limits.Tilt.MaxDegrees = TiltLimits.Y;
+	if (bHasPanTilt)
+	{
+		Limits.Pan.MaxSpeedDegPerSec = Resolve(PanSpeedDegPerSec, Kind.Speed);
+		Limits.Tilt.MaxSpeedDegPerSec = Resolve(TiltSpeedDegPerSec, Kind.Speed);
+		Limits.Pan.MaxAccelDegPerSec2 = Resolve(PanAccelDegPerSec2, Kind.Accel);
+		Limits.Tilt.MaxAccelDegPerSec2 = Resolve(TiltAccelDegPerSec2, Kind.Accel);
+	}
+	return StageHeadMotion::SanitizeLimits(Limits);
+}
+
 bool ULightingFixtureData::GetAttributeRange(FGameplayTag Attribute, float& OutMin, float& OutMax) const
 {
 	OutMin = 0.f;

@@ -261,6 +261,8 @@ namespace StageGdtfMapping
 			Channel.GdtfAttribute = OwnerSpan->Function->Attribute;
 			Channel.Wheel = OwnerSpan->Function->Wheel;
 			Channel.Emitter = OwnerSpan->Function->Emitter;
+			Channel.RealFade = OwnerSpan->Function->RealFade;
+			Channel.RealAcceleration = OwnerSpan->Function->RealAcceleration;
 			TArray<FString> Notes;
 			if (OwnerMapping.bApproximated)
 			{
@@ -747,6 +749,23 @@ namespace StageGdtfMapping
 		{
 			Caps.TiltLimits = FVector2D(SpanOf(Attribute_Tilt).Min, SpanOf(Attribute_Tilt).Max);
 		}
+		auto MotorOf = [&](const FGameplayTag& Tag, float& OutSpeed, float& OutAccel)
+		{
+			const FStageGdtfLayoutChannel* const* Channel = FirstChannel.Find(Tag);
+			const FFloatInterval Span = SpanOf(Tag);
+			const double Range = double(Span.Max) - double(Span.Min);
+			const double Fade = Channel ? double((*Channel)->RealFade) : 0.0;
+			const double Ramp = Channel ? FMath::Max(double((*Channel)->RealAcceleration), 0.0) : 0.0;
+			if (!(Range > 0.0) || !FMath::IsFinite(Fade) || !FMath::IsFinite(Ramp) || !(Fade > Ramp))
+			{
+				return;
+			}
+			const double Speed = Range / (Fade - Ramp);
+			OutSpeed = float(FMath::Min(Speed, 3600.0));
+			OutAccel = Ramp > 0.0 ? float(FMath::Min(OutSpeed / Ramp, 100000.0)) : 0.f;
+		};
+		MotorOf(Attribute_Pan, Caps.PanSpeedDegPerSec, Caps.PanAccelDegPerSec2);
+		MotorOf(Attribute_Tilt, Caps.TiltSpeedDegPerSec, Caps.TiltAccelDegPerSec2);
 
 		// Beam and body, from the first usable mode's geometry.
 		const int32 Top = FirstUsable && Type.Modes.IsValidIndex(FirstUsable->ModeIndex) ? Type.FindGeometry(Type.Modes[FirstUsable->ModeIndex].Geometry) : INDEX_NONE;

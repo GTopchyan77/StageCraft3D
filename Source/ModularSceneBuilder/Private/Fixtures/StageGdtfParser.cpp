@@ -561,6 +561,8 @@ namespace StageGdtf
 				Function.Default = GetDMXValue(Node, TEXT("Default"));
 				Function.PhysicalFrom = float(GetNumber(Node, TEXT("PhysicalFrom"), 0.0));
 				Function.PhysicalTo = float(GetNumber(Node, TEXT("PhysicalTo"), 1.0));
+				Function.RealFade = float(GetNumber(Node, TEXT("RealFade"), 0.0));
+				Function.RealAcceleration = float(GetNumber(Node, TEXT("RealAcceleration"), 0.0));
 				Function.Wheel = GetString(Node, TEXT("Wheel"));
 				Function.Emitter = GetString(Node, TEXT("Emitter"));
 				Function.ModeMaster = GetString(Node, TEXT("ModeMaster"));

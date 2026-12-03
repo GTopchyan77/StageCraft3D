@@ -124,6 +124,19 @@ public:
 	/** World time (s) of the last pan or tilt step since play began; unset if the head has not moved. Read by the moving-caster limit. */
 	TOptional<double> GetLastHeadMoveTime() const { return LastHeadMoveTime; }
 
+	// --- Physical head (Docs/ADR/0038 §2) ---
+
+	/**
+	 * Where the head physically points: pan (X) and tilt (Y) in degrees, as the pivots show them. The Pan and Tilt attributes are
+	 * the commanded angles (DMX output, cues, the programmer and undo read those); while the head travels at its motor's limits
+	 * (ULightingFixtureData::GetHeadLimits, UStageFixtureMotionSubsystem) the two differ. Equal to the attributes before play, at
+	 * rest, and for a fixture without pan and tilt or without a motor.
+	 */
+	FVector2D GetPhysicalPanTilt() const { return HeadPanTilt; }
+
+	/** Whether the head is moving towards its commanded angles. False before play and without a motion subsystem. */
+	bool IsHeadTravelling() const;
+
 	// --- Photometrics ---
 
 	/** Approximate beam photometrics for the current attributes and position. Traces for the throw once after a move. */
@@ -434,6 +447,50 @@ private:
 
 	/** Records a pan/tilt step and, when the head was still until now, asks the shadow budget to re-rank (moving casters are capped). */
 	void NoteHeadMoved();
+
+	/**
+	 * How a pan/tilt change reaches the pivots (Docs/ADR/0038 §2.2). Travel: a live write (cue fade, programmer, effect, DMX) commands
+	 * the physical head, which moves at its motor's limits over the following ticks. Snap: applying item data (spawn, a loaded or
+	 * restored state, a model swap) puts the head on its commanded angles at once, so a show never opens with heads sweeping.
+	 */
+	enum class EHeadDrive : uint8
+	{
+		Travel,
+		Snap
+	};
+
+	/**
+	 * Hands the Pan and Tilt attributes to the physical head. Before play, without pan and tilt, or without a motion subsystem the
+	 * pivots take them at once (the behaviour before the motor model).
+	 */
+	void DriveHead(EHeadDrive Drive);
+
+	/** Registers the head with the world's motion subsystem (BeginPlay, a model swap during play), at rest on the attributes. */
+	void RegisterHead();
+	void UnregisterHead();
+
+	/** The motion subsystem's callback after a tick moved this head: moves the pivots, and refreshes photometrics once it settles. */
+	void HandleHeadMoved(const struct FStageHeadState& State);
+
+	/**
+	 * Turns the pivots to physical angles: one transform update, the light-rebuild workaround, the moving-caster note and a throw
+	 * re-trace on next read. The only place the pivots move. Unchanged angles do nothing.
+	 *
+	 * Both rotations are set before the single transform update from the pan pivot down, so head, lens and beam move once.
+	 * Engine cost workaround (UE 5.8, 500 moving heads): a moved light goes through the render thread's per-light
+	 * UpdateLightTransform, about 87 us per light per frame, while a light whose render state is rebuilt goes through the batched
+	 * remove/add, about 11 us. A pending rebuild replaces the transform update, so 500 panning fixtures went from 58 to 27 ms a
+	 * frame (Docs/ADR/0012 section 3; STATE.md #106: a 500-fixture crossfade took 111 ms a frame without it instead of 20.5 ms).
+	 */
+	void ApplyHeadPose(double Pan, double Tilt);
+
+	class UStageFixtureMotionSubsystem* GetMotion() const;
+
+	/** See GetPhysicalPanTilt. */
+	FVector2D HeadPanTilt = FVector2D::ZeroVector;
+
+	/** True while the head is registered with the motion subsystem (between BeginPlay and EndPlay, for fixtures with pan and tilt). */
+	bool bHeadRegistered = false;
 };
 
 ENUM_CLASS_FLAGS(ALightingFixtureActor::EFixtureOutputs);

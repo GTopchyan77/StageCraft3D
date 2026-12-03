@@ -1,6 +1,6 @@
 # ADR 0038: Physical head motion and the Lighting AI layer
 
-- **Status:** accepted (Gevor, 2026-12-03, STATE.md #141). The four open questions were settled the way this ADR recommends (§9). The phases are L0–L8 (§8). L0 (this ADR and the baseline, §7) is done (STATE.md #141); L1 (the model and the subsystem, §2.1–§2.2) is done (STATE.md #142); L2 is next.
+- **Status:** accepted (Gevor, 2026-12-03, STATE.md #141). The four open questions were settled the way this ADR recommends (§9). The phases are L0–L8 (§8). L0 (this ADR and the baseline, §7) is done (STATE.md #141); L1 (the model and the subsystem, §2.1–§2.2) is done (STATE.md #142); L2 (fixtures, data, GDTF) is done (STATE.md #143), with MSpeed and the Motion inspector rows split off as L2b; L2b or L3 is next.
 - **Related:**
   - ADR 0025 (output mix: one writer, layers), ADR 0026 §6 (HTP/LTP, masters), ADR 0027 (effects in the mix, effect weight), ADR 0029 (audio-reactive effects and flash safety).
   - ADR 0012 §3 and STATE.md #106–#109 (fixture benchmark; the light-rebuild workaround for moving heads), ADR 0018 §4.1 (moving-caster shadow limit), ADR 0037 (MegaLights rejected).
@@ -41,15 +41,18 @@ What is missing:
 
 - `UStageFixtureMotionSubsystem` (a `UTickableWorldSubsystem`, Game and PIE worlds; L1) owns the physical state of every registered head, keyed by its owner actor. The owner registers its head with limits and resting angles, commands it when its pan or tilt attribute changes, snaps it when it must not travel, and unregisters it on EndPlay. A head whose owner was destroyed without unregistering is dropped on the next tick or lookup. At most 4096 heads (ADR 0025 §3 bound); non-finite poses are refused.
 - **Ticking.** The subsystem's tick type is `Never` while no head travels and `Always` while one does, switched only on those transitions (`SetTickableTickType`). It is then not in the engine's tick list at rest at all, so an idle stage costs no per-frame work, not even an `IsTickable` query (Rules §21). Each tick steps only the travelling heads and broadcasts `OnHeadsMoved` once with the heads that moved. That broadcast is the seam L2 uses to move the pivots; a listener may command, snap or unregister heads.
-- **L2** registers the fixtures and moves their pivots from the physical angles.
+- **L2** registers the fixtures and moves their pivots from the physical angles. As built (STATE.md #143): `ALightingFixtureActor` registers its head on BeginPlay (and again on a model swap during play) with a per-head `FStageHeadMovedDelegate`, so a tick calls only the heads that moved instead of every fixture filtering one broadcast (O(N²) at 500 heads). `ApplyHeadPose` is the only code that turns the pivots; it keeps the render workaround, the moving-caster note (`NoteHeadMoved`, so the shadow budget follows the physical motion) and the throw re-trace. Photometrics are notified once more when a head settles. Before play, in editor worlds and without a motion subsystem, the pivots take the attributes at once, as before.
 - **Rejected:** putting this in `UShowControlSubsystem`. It already owns the mix, fades, strobes, effects and DMX timing, and motion is presentation, not show state.
 - The pivot update keeps the measured engine workaround (`MarkRenderStateDirty` on the beam light; ADR 0012 §3, STATE.md #106): a moving head costs the same per frame as it does in a fade today. Heads now move for the length of their travel rather than the fade, so a snap cue costs frames it used to save. §7 has the baseline this is measured against in L2.
 - **Load, undo and placement snap.** Restoring a scene, undo or redo, applying item data and duplicating all put the physical state on the commanded value at once. Only live changes travel. The physical state is never saved.
+  - **As built (L2):** the rule is "applying item data snaps, every attribute write travels". Spawn, load, duplicate, a model swap and undo or redo of a deleted or re-created item go through `ApplyItemData` and snap. Undo of a look edit (programmer values restored through `RestoreFixtures`) is an ordinary attribute write through the mix and travels, like the edit it reverts. That is what a console does when the operator undoes a value, and it keeps one write path.
 
 ### 2.3 Data (L2)
 
 - `ULightingFixtureData` gains `PanSpeedDegPerSec`, `TiltSpeedDegPerSec` and `PanTiltAccelDegPerSec2`. They are designer configuration with validation (finite, ≥ 0), and defaults come per fixture kind (beam fastest, washes slower). Existing fixture assets get the kind defaults through the content script, not by hand.
-- **GDTF:** the import fills speeds only from fields the GDTF specification actually defines. That check is part of L2, made against the spec, with no field assumed here. Otherwise it uses the kind default.
+- **As built (L2):** four fields, `PanSpeedDegPerSec`, `TiltSpeedDegPerSec`, `PanAccelDegPerSec2` and `TiltAccelDegPerSec2` (a motor per axis), `EditDefaultsOnly`, default -1 = the kind's value. 0 speed snaps; 0 acceleration means no acceleration limit. Kind values: beam 270 °/s and 900 °/s², wash 160 and 450, every other kind 200 and 600. `ULightingFixtureData::GetHeadLimits` resolves and sanitizes them. Existing assets need no content change, because -1 already means the kind default.
+- **GDTF:** the import fills speeds only from fields the GDTF specification actually defines. Checked against GDTF 1.2 (DIN SPEC 15800:2022): a ChannelFunction's `RealFade` (seconds to move from PhysicalFrom to PhysicalTo) and `RealAcceleration` (seconds to reach top speed), both default 0 = not given. No other motor-speed field exists. With the range D, T = RealFade and ta = RealAcceleration, the trapezoid D = V (T − ta) gives V = D / (T − ta) when T > ta, and A = V / ta (ta 0: no limit). Axes whose file gives no usable timing keep the kind default.
+- **Deferred to L2b:** the `MSpeed` attribute and the Motion inspector rows below. L2 makes the motion visible and the data correct; the two rows add operator control and need their own tests.
 - **Movement speed (`MSpeed`):** an optional `StageCraft.Attribute.MovementSpeed` (0..1 scales the speed) for fixtures whose DMX mode has the channel. It is an ordinary attribute, so cues, the programmer and DMX drive it.
 - **Inspector:** a Motion section with read-only speeds and the MSpeed row, through the existing parameter sections.
 
@@ -117,6 +120,20 @@ The mix (ADR 0025 §2, ADR 0027 §3) gains one layer, lowest priority first:
 - With the bench's speeds high enough that every move ends within its 2 s fade, the moving-crossfade frame stays within 5 % of the Move 1 baseline (≤ 19.3 ms), measured in the same session.
 - The idle frame and the Move 0 crossfade are unchanged within run-to-run noise (no tick at rest, no cost for still heads).
 - With realistic speeds, heads travel longer than the fade. The per-frame cost may then not exceed the Move 1 baseline, only last longer.
+
+**L2 result (2026-12-03, STATE.md #143, same conditions, Kmidden open):**
+
+| Run | Idle frame mean | Crossfade frame mean (p95) | Crossfade game thread | Show tick |
+|---|---|---|---|---|
+| Move 1, run 1 (first of session) | 14.30 ms | 26.78 (41.62) ms | 25.64 ms | 3.89 ms (max 25.0) |
+| Move 0 | 17.01 ms | 14.98 (20.35) ms | 8.41 ms | 2.97 ms |
+| Move 1, run 2 | 13.51 ms | 19.04 (23.98) ms | 17.86 ms | 3.00 ms |
+| Move 1, run 3 | 14.80 ms | 19.36 (26.70) ms | 18.25 ms | 3.14 ms |
+| Move 0, repeat | 13.77 ms | 13.89 (18.05) ms | 7.67 ms | 2.81 ms |
+
+- **Moving crossfade:** the warm runs average 19.2 ms against the ≤ 19.3 ms budget. That meets it, but only just: about 4 % over the L0 runs' 18.5 ms. The pivot work moved out of the show tick (7.0 → 3.0 ms) into the motion subsystem's tick. The first run of the session spiked (max 84 ms) the way L0's first run did not; it is reported, not discarded. Repeat it with Kmidden closed before treating it as a regression.
+- **Idle and Move 0:** unchanged (Move 0 repeat 13.89 vs 13.55 ms, game thread 7.67 vs 7.63 ms). The first Move 0 run was noisy in idle too (17.0 ms).
+- CSVs: `Saved/StageCraft/Benchmarks/FixtureBench_20261203-192617.csv`, `-192709`, `-192801`, `-192859`, `-192959`.
 
 ## 8. Phases
 

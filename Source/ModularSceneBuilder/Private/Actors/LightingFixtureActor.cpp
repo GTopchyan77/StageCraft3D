@@ -19,6 +19,7 @@
 #include "Show/StageShadowBudget.h"
 #include "Subsystems/ShowControlSubsystem.h"
 #include "Subsystems/StageDMXPatchSubsystem.h"
+#include "Subsystems/StageFixtureMotionSubsystem.h"
 #include "TextureResource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LightingFixtureActor)
@@ -353,6 +354,7 @@ bool ALightingFixtureActor::SetHomeAttribute(const FGameplayTag& Attribute, floa
 void ALightingFixtureActor::BeginPlay()
 {
 	Super::BeginPlay();
+	RegisterHead();
 
 	if (UShowControlSubsystem* ShowControl = GetShowControl())
 	{
@@ -369,6 +371,7 @@ void ALightingFixtureActor::BeginPlay()
 
 void ALightingFixtureActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	UnregisterHead();
 	if (UShowControlSubsystem* ShowControl = GetShowControl())
 	{
 		// Unregistering also leaves the strobe clock.
@@ -441,6 +444,10 @@ void ALightingFixtureActor::ApplyItemData(const UBaseItemData& Data)
 	// A swapped model has another footprint, and a restored state another patch: either changes the addressing.
 	NotifyPatchSubsystem();
 
+	if (HasActorBegunPlay())
+	{
+		RegisterHead();
+	}
 	ApplyAttributesToComponents();
 	UpdateStrobeRegistration();
 }
@@ -697,7 +704,8 @@ FLinearColor ALightingFixtureActor::GetColorRGB() const
 
 void ALightingFixtureActor::ApplyAttributesToComponents()
 {
-	ApplyOutputs(EFixtureOutputs::All);
+	ApplyOutputs(EFixtureOutputs::All & ~EFixtureOutputs::Pivots);
+	DriveHead(EHeadDrive::Snap);
 }
 
 ALightingFixtureActor::EFixtureOutputs ALightingFixtureActor::GetDrivenOutputs(const FGameplayTag& Attribute)
@@ -755,21 +763,7 @@ void ALightingFixtureActor::ApplyOutputs(EFixtureOutputs Outputs)
 
 	if (EnumHasAnyFlags(Outputs, EFixtureOutputs::Pivots) && Fixture->bHasPanTilt)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(LightingFixture_MovePivots);
-		// Both rotations first, then one transform update from the pan pivot down: setting them one after the other moved the
-		// head, the lens and the beam twice per change.
-		TiltPivot->SetRelativeRotation_Direct(FRotator(GetAttribute(StageCraftTags::Attribute_Tilt), 0.0, 0.0));
-		PanPivot->SetRelativeRotation_Direct(FRotator(0.0, GetAttribute(StageCraftTags::Attribute_Pan), 0.0));
-		PanPivot->UpdateComponentToWorld();
-
-		// Engine cost workaround (UE 5.8, measured with 500 moving heads): a moved light goes through the render thread's
-		// per-light UpdateLightTransform, about 87 us per light per frame, while a light whose render state is rebuilt goes
-		// through the batched remove/add, about 11 us. A pending rebuild replaces the transform update, so moving heads take
-		// the batched path: 500 fixtures panning went from 58 to 27 ms a frame. The light is rebuilt anyway on every zoom
-		// change (USpotLightComponent::SetOuterConeAngle). Docs/ADR/0012-production-reports-and-fixture-benchmark.md §3.
-		// Re-measured in STATE.md #106: without the rebuild a 500-fixture crossfade took 111 ms a frame instead of 20.5 ms.
-		BeamLight->MarkRenderStateDirty();
-		NoteHeadMoved();
+		DriveHead(EHeadDrive::Travel);
 	}
 
 	if (EnumHasAnyFlags(Outputs, EFixtureOutputs::Color))
@@ -1216,6 +1210,112 @@ void ALightingFixtureActor::NoteHeadMoved()
 	{
 		ShowControl->MarkShadowBudgetDirty();
 	}
+}
+
+UStageFixtureMotionSubsystem* ALightingFixtureActor::GetMotion() const
+{
+	const UWorld* World = GetWorld();
+	return World ? World->GetSubsystem<UStageFixtureMotionSubsystem>() : nullptr;
+}
+
+void ALightingFixtureActor::RegisterHead()
+{
+	UStageFixtureMotionSubsystem* Motion = GetMotion();
+	if (!Motion)
+	{
+		return;
+	}
+	const ULightingFixtureData* Fixture = GetFixtureData();
+	if (!Fixture || !Fixture->bHasPanTilt)
+	{
+		UnregisterHead();
+		return;
+	}
+
+	const double Pan = GetAttribute(StageCraftTags::Attribute_Pan);
+	const double Tilt = GetAttribute(StageCraftTags::Attribute_Tilt);
+	bHeadRegistered = Motion->RegisterHead(*this, Fixture->GetHeadLimits(), Pan, Tilt,
+		FStageHeadMovedDelegate::CreateUObject(this, &ThisClass::HandleHeadMoved));
+	if (const FStageHeadState* State = bHeadRegistered ? Motion->FindHead(*this) : nullptr)
+	{
+		ApplyHeadPose(State->Pan, State->Tilt);
+	}
+}
+
+void ALightingFixtureActor::UnregisterHead()
+{
+	if (!bHeadRegistered)
+	{
+		return;
+	}
+	bHeadRegistered = false;
+	if (UStageFixtureMotionSubsystem* Motion = GetMotion())
+	{
+		Motion->UnregisterHead(*this);
+	}
+}
+
+bool ALightingFixtureActor::IsHeadTravelling() const
+{
+	const UStageFixtureMotionSubsystem* Motion = bHeadRegistered ? GetMotion() : nullptr;
+	return Motion && Motion->IsHeadTravelling(*this);
+}
+
+void ALightingFixtureActor::DriveHead(EHeadDrive Drive)
+{
+	const ULightingFixtureData* Fixture = GetFixtureData();
+	if (!Fixture || !Fixture->bHasPanTilt)
+	{
+		return;
+	}
+
+	const double Pan = GetAttribute(StageCraftTags::Attribute_Pan);
+	const double Tilt = GetAttribute(StageCraftTags::Attribute_Tilt);
+	UStageFixtureMotionSubsystem* Motion = bHeadRegistered ? GetMotion() : nullptr;
+	if (!Motion)
+	{
+		ApplyHeadPose(Pan, Tilt);
+		return;
+	}
+
+	if (Drive == EHeadDrive::Snap)
+	{
+		Motion->SnapHead(*this, Pan, Tilt);
+	}
+	else
+	{
+		Motion->CommandHead(*this, Pan, Tilt);
+	}
+	const FStageHeadState* State = Motion->FindHead(*this);
+	if (State && StageHeadMotion::IsSettled(*State))
+	{
+		ApplyHeadPose(State->Pan, State->Tilt);
+	}
+}
+
+void ALightingFixtureActor::HandleHeadMoved(const FStageHeadState& State)
+{
+	ApplyHeadPose(State.Pan, State.Tilt);
+	if (StageHeadMotion::IsSettled(State))
+	{
+		NotifyPhotometricsChanged();
+	}
+}
+
+void ALightingFixtureActor::ApplyHeadPose(double Pan, double Tilt)
+{
+	if (HeadPanTilt.X == Pan && HeadPanTilt.Y == Tilt)
+	{
+		return;
+	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(LightingFixture_MovePivots);
+	HeadPanTilt = FVector2D(Pan, Tilt);
+	TiltPivot->SetRelativeRotation_Direct(FRotator(Tilt, 0.0, 0.0));
+	PanPivot->SetRelativeRotation_Direct(FRotator(0.0, Pan, 0.0));
+	PanPivot->UpdateComponentToWorld();
+	BeamLight->MarkRenderStateDirty();
+	CachedThrowCm.Reset();
+	NoteHeadMoved();
 }
 
 void ALightingFixtureActor::UpdateStrobeRegistration()

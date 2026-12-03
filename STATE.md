@@ -12662,7 +12662,7 @@ All times in ms.
   - `StageCraft3D` Win64 Shipping: Succeeded, 0 warnings.
 - `GameUserSettings.ini` is unchanged after the suite.
 
-**Commit:** uncommitted (working tree).
+**Commit:** `09f212d`.
 
 **Known issues / follow-ups**
 - **L2 next** (ADR 0038 §8):
@@ -12672,3 +12672,67 @@ All times in ms.
   - Motion inspector rows;
   - the bench A/B against #141.
 - **Cloud tests and the per-user address.** Since #134 these three tests fail on any machine with a local staging address in `UserGame.ini`. They should force the offline state themselves (e.g. `SetBaseUrlForTesting(TEXT(""))`, which exists) rather than depend on the machine's config. Not changed here (outside L1).
+
+## #143 — Phase 69 L2: fixtures on the physical head motion (visible motor travel), motor data and GDTF RealFade/RealAcceleration (2026-12-03)
+
+**What & why**
+- **Request.** Gevor (2026-12-03): "do L2, then publish". L2 (ADR 0038 §2.2–§2.3) makes moving heads travel at their motor's limits on screen instead of jumping to each new pan/tilt value.
+- **Commanded vs physical.** `ALightingFixtureActor::Attributes` stays the commanded value. DMX out, cues, the programmer, the inspector and undo read it, unchanged. The pivots now show the physical head, which `UStageFixtureMotionSubsystem` (#142) moves towards the commanded angles.
+  - `BeginPlay` registers the head with the data's limits, at rest on the attributes. A model swap during play re-registers it, or unregisters it when the new model has no pan/tilt. `EndPlay` unregisters it.
+  - Every pan/tilt write (cue fade, programmer, effect, DMX input, look undo) reaches `DriveHead(Travel)` → `CommandHead`. Applying item data (spawn, load, duplicate, model swap, re-created items) ends in `DriveHead(Snap)`, so a show never opens with heads sweeping.
+  - Before play, in editor worlds and without a motion subsystem, the pivots take the attributes at once (the old behaviour).
+  - The subsystem calls each head's own `FStageHeadMovedDelegate` (new) for the heads that moved, so a tick costs O(moved), not every fixture filtering one broadcast. `OnHeadsMoved` still follows.
+  - `ApplyHeadPose` is the single pivot writer. It keeps the render workaround (`MarkRenderStateDirty`, ADR 0012 §3, #106; rationale moved to the header), the moving-caster note (`NoteHeadMoved`, so the shadow budget follows the physical motion) and the throw re-trace. Photometrics are notified again when a head settles.
+  - New public reads: `GetPhysicalPanTilt()`, `IsHeadTravelling()`.
+  - Undo of a look edit travels (it is an attribute write through the mix, like the edit it reverts). ADR 0038 §2.2 now states the rule as built: "applying item data snaps, every attribute write travels".
+- **Data.** `ULightingFixtureData` gains `PanSpeedDegPerSec`, `TiltSpeedDegPerSec`, `PanAccelDegPerSec2`, `TiltAccelDegPerSec2`.
+  - Each is `EditDefaultsOnly`, `BlueprintReadOnly`, in the Motion category, shown only with pan/tilt.
+  - The default -1 means the kind's value, so existing assets need no change. 0 speed snaps; 0 acceleration is unlimited.
+  - Kind values: beam 270 °/s and 900 °/s², wash 160 and 450, others 200 and 600.
+  - `GetHeadLimits()` resolves and sanitizes them.
+- **GDTF (spec-checked, GDTF 1.2).** The ChannelFunction's `RealFade` and `RealAcceleration` are parsed (`FStageGdtfChannelFunction`) and carried on the layout channel. `DeriveCapabilities` turns the Pan/Tilt ones into speed V = D / (RealFade − RealAcceleration) and acceleration A = V / RealAcceleration. Axes the file gives no usable timing for keep the kind default. The builder writes them into the data.
+- **Deferred to L2b:** the `MSpeed` attribute and the Motion inspector rows (ADR 0038 §2.3; todo.md).
+- **Code style:** no comments in new `.cpp` code; explanations are in the headers.
+
+**Files changed**
+- `Source/ModularSceneBuilder/Public/Actors/LightingFixtureActor.h`, `Private/Actors/LightingFixtureActor.cpp`
+- `Source/ModularSceneBuilder/Public/Data/LightingFixtureData.h`, `Private/Data/LightingFixtureData.cpp`
+- `Source/ModularSceneBuilder/Public/Subsystems/StageFixtureMotionSubsystem.h`, `Private/Subsystems/StageFixtureMotionSubsystem.cpp` (per-head callback)
+- `Source/ModularSceneBuilder/Private/Fixtures/StageGdtfTypes.h`, `StageGdtfParser.cpp`, `StageGdtfMapping.h`, `StageGdtfMapping.cpp`, `StageGdtfFixtureBuilder.cpp`
+- Tests:
+  - new `Private/Show/Tests/StageFixtureMotionWorldTests.cpp` (`StageCraft.Show.FixtureMotion`);
+  - `Private/Fixtures/Tests/StageGdtfTestFiles.cpp` (Pan `RealFade="2.3" RealAcceleration="0.3"`), `StageGdtfTests.cpp`, `StageFixtureLibraryTests.cpp`;
+  - `Private/Show/Tests/StageFixturePlaybackTests.cpp`: `Lighting.PanTiltTransform` lets the head settle before checking the transform chain.
+- `Docs/ADR/0038-head-motion-and-lighting-ai.md`: status, §2.2 as built, undo rule, §2.3 fields and GDTF mapping, L2b split, §7 L2 bench.
+- `tasks/todo.md`: L2 ticked, L2b added. `STATE.md`: this entry.
+- No Blueprint, asset, map or config change.
+
+**Verification** (Claude, 2026-12-03)
+- **`StageCraft.Show.FixtureMotion`** (game world):
+  - BeginPlay registers the head at rest on its attributes.
+  - A pan/tilt write changes the attribute at once while the pivots lag; one 0.1 s tick moves them part of the way; ticking settles them exactly on the commanded angles and the subsystem goes idle.
+  - Re-applying item data mid-travel snaps.
+  - Speed 0 snaps.
+  - A model without pan/tilt leaves the subsystem.
+  - Destroying a travelling fixture unregisters it and stops its travel.
+- `Fixtures.GdtfMapping`: Pan 270 °/s and 900 °/s² from the file; Tilt not given gives 0. `Fixtures.Library`: the built data has Pan from the file and Tilt from the kind (200/600).
+- **Mutations:**
+  - EndPlay without `UnregisterHead` was caught (2 checks).
+  - `ApplyAttributesToComponents` with Travel instead of Snap survived. It is an equivalent mutant: during play `ApplyItemData` re-registers the head first, which already puts it at rest on the attributes. The explicit Snap stays as the stated intent.
+  - Sources were restored and rebuilt afterwards.
+- **Full suite 339/339** (with the cloud `-ini` override, see #142). The first run had `Lighting.PanTiltTransform` failing (it checked pivots right after a write), fixed as listed. `Show`, `Lighting` and `History` were rerun after the fix: all pass.
+- **Bench** (ADR 0038 §7, 500 beams, Kmidden open):
+  - Warm moving crossfades took 19.04 and 19.36 ms (mean 19.2 ms) against the ≤ 19.3 ms budget. That meets it, but only just.
+  - The first run of the session took 26.8 ms with spikes; it is reported, not discarded.
+  - Idle (13.5–14.8 ms) and Move 0 (repeat 13.89 ms, game thread 7.67 vs 7.63) are unchanged.
+  - Show tick fell 7.0 → 3.0 ms; the pivot work is now in the motion tick.
+- **Builds:** Editor Development and `StageCraft3D` Win64 Shipping both succeeded with 0 warnings.
+- **Not done:** the scripted `-game` screenshot mid-move from the ADR's acceptance. Visible travel still needs checking by eye in a build.
+
+**Commit:** the Phase 69 L2 commit (hash recorded in the next STATE entry).
+
+**Known issues / follow-ups**
+- L2b: MSpeed and the Motion inspector rows.
+- Repeat the moving bench with Kmidden closed, to see whether the first-run spike and the ~4 % moving cost hold.
+- Gevor: check in PIE or the released build that heads now sweep visibly, at believable speeds, on cue changes.
+- Cloud tests and the per-user address (#142) are still open.

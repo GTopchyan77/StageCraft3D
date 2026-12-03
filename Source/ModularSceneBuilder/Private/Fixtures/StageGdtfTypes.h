@@ -133,6 +133,9 @@ struct FStageGdtfChannelFunction
 	FStageGdtfDMXValue Default;
 	float PhysicalFrom = 0.f;
 	float PhysicalTo = 1.f;
+	/** Seconds the motor takes to move from PhysicalFrom to PhysicalTo, and to reach its top speed (GDTF 1.2; 0 = not given). */
+	float RealFade = 0.f;
+	float RealAcceleration = 0.f;
 	FString Wheel;
 	FString Emitter;
 	/** Set when another channel gates this function (mode dependencies). Read for the report only. */

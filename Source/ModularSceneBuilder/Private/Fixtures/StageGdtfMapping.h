@@ -107,6 +107,9 @@ struct FStageGdtfLayoutChannel
 	FString Geometry;
 	FString Wheel;
 	FString Emitter;
+	/** The owning function's motor timing in seconds (GDTF RealFade, RealAcceleration); 0 when the file does not say. */
+	float RealFade = 0.f;
+	float RealAcceleration = 0.f;
 
 	bool Is16Bit() const { return Offsets.Num() == 2; }
 };
@@ -169,6 +172,15 @@ struct FStageGdtfCapabilities
 	bool bHasPanTilt = false;
 	FVector2D PanLimits = FVector2D(-270.0, 270.0);
 	FVector2D TiltLimits = FVector2D(-135.0, 135.0);
+	/**
+	 * Motor limits from the Pan and Tilt functions' RealFade (seconds for the whole range) and RealAcceleration (seconds to full
+	 * speed): a move of the range D in RealFade T reaching speed V after ta gives V = D / (T - ta) and A = V / ta (ta 0: no
+	 * acceleration limit, written as 0). Speed 0 means the file does not say, and the fixture keeps its kind's default.
+	 */
+	float PanSpeedDegPerSec = 0.f;
+	float TiltSpeedDegPerSec = 0.f;
+	float PanAccelDegPerSec2 = 0.f;
+	float TiltAccelDegPerSec2 = 0.f;
 	float LuminousFlux = 10000.f;
 	float ColorTemperatureK = 6000.f;
 	float BeamAngleMin = 25.f;

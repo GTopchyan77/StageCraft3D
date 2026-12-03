@@ -370,6 +370,8 @@ bool FStageFixturesGdtfMappingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Category"), Caps.Category == Category_Lighting_MovingHead);
 	TestEqual(TEXT("No colour mixing"), Caps.ColorSystem, EStageFixtureColorSystem::None);
 	TestTrue(TEXT("Pan and tilt limits"), Caps.bHasPanTilt && Caps.PanLimits.Equals(FVector2D(-270.0, 270.0)) && Caps.TiltLimits.Equals(FVector2D(-135.0, 135.0)));
+	TestTrue(TEXT("Pan motor from RealFade and RealAcceleration"), FMath::IsNearlyEqual(Caps.PanSpeedDegPerSec, 270.f, 0.01f) && FMath::IsNearlyEqual(Caps.PanAccelDegPerSec2, 900.f, 0.1f));
+	TestTrue(TEXT("Tilt motor not given"), Caps.TiltSpeedDegPerSec == 0.f && Caps.TiltAccelDegPerSec2 == 0.f);
 	TestTrue(TEXT("Zoom range"), Caps.BeamAngleMin == 8.f && Caps.BeamAngleMax == 40.f);
 	TestTrue(TEXT("Field ratio from the beam"), FMath::IsNearlyEqual(Caps.FieldAngleRatio, 1.5f));
 	TestTrue(TEXT("Photometrics"), Caps.LuminousFlux == 18000.f && Caps.ColorTemperatureK == 7000.f && FMath::IsNearlyEqual(Caps.LensDiameterCm, 12.f));
