@@ -12408,7 +12408,7 @@ All times in ms.
   - an Inno Setup build;
   - a real butler push.
 
-**Commit:** uncommitted (working tree). The staged #135/#136 changes are still uncommitted too.
+**Commit:** `2cea940` (together with #135 and #136).
 
 **Known issues / follow-ups**
 - **Gevor:**
@@ -12422,3 +12422,46 @@ All times in ms.
 - The Epic portal launch setting must say `StageCraft3D.exe` for builds prepared from now on (BuildPatchTool takes it from the script).
 - The itch app does not run the Visual C++ runtime installer. Players without it need `StageCraft3D-Setup.exe` or must run `vc_redist.x64.exe` once.
 - Stale `Binaries/Win64/ModularSceneBuilder*` game binaries from earlier Development builds are left on disk (git-ignored, unused).
+
+## #138 — First StageCraft3D build published to itch.io (gevorg-7788/stagecraft3d-v1) (2026-12-03)
+
+**What & why**
+- **Request.** Gevor asked to run the #137 workflow end to end:
+  - commit;
+  - install butler and Inno Setup;
+  - log butler in;
+  - package, then publish to his page https://gevorg-7788.itch.io/stagecraft3d-v1 (user `gevorg-7788`, page `stagecraft3d-v1`, not the `stagecraft3d` default);
+  - push the installer to a `windows-installer` channel.
+- **Commit.** #135–#137 were already committed as `2cea940` and `main` was up to date with origin, so nothing was committed in this step.
+- **Tools installed on this computer:**
+  - **butler v15.32.0** in `C:\Tools\butler`, from `https://broth.itch.zone/butler/windows-amd64/LATEST/archive/default`. Its Authenticode signature is valid (itch corp.). `C:\Tools\butler` is added to the User PATH.
+  - **Inno Setup 6.7.3** via `winget install --id JRSoftware.InnoSetup -e`. It installed per user to `%LOCALAPPDATA%\Programs\Inno Setup 6` (registered under HKCU, which `PublishItch.ps1` searches).
+- **butler login.** `butler login` was run, and Gevor approved it in the browser. The key is stored in `%USERPROFILE%\.config\itch\butler_creds`, not in the repository.
+- **Package.** `PrepareEpicPlaytest.ps1` printed READY `playtest-20261203-1110-2cea940-Windows`:
+  - BuildCookRun 6.7 min, 0 error lines;
+  - 1 pak; pak config has 4 project ini files, no `User*.ini` and an empty BaseUrl (offline build);
+  - 0/6 dev-only commands in the 164 MB Shipping binary;
+  - 28 files, 0.74 GB; BuildPatchTool reinstalled them byte for byte, and the manifest launches `StageCraft3D.exe`;
+  - the installed copy ran 60 s through the stub (1454 MB working set, no crash report).
+- **Publish.**
+  - `PublishItch.ps1 -ItchUser gevorg-7788 -ItchGame stagecraft3d-v1` staged 28 files plus `.itch.toml`, built `StageCraft3D-Setup.exe` (564 MB) and pushed channel `windows`: 761.82 MiB, first build, upload #21047287, build #2580047, processed (√).
+  - `butler push …\StageCraft3D-Setup.exe gevorg-7788/stagecraft3d-v1:windows-installer` pushed 564.19 MiB as the channel's first build: upload #21047325, build #2580058, processed (√).
+
+**Files changed**
+- `STATE.md` only (the #137 commit line and this entry). Release artifacts are under git-ignored `Saved\EpicPlaytest\Releases\playtest-20261203-1110-2cea940-Windows` and `Saved\Itch\playtest-20261203-1110-2cea940-Windows`.
+
+**Verification** (Claude, 2026-12-03)
+- `butler status` shows both channels processed, with version `playtest-20261203-1110-2cea940-Windows`: `windows` build #2580047 and `windows-installer` build #2580058.
+- **Not verified:**
+  - downloading and running either build from itch.io;
+  - the window title in the packaged game;
+  - the page's visibility.
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **Gevor**, on https://itch.io/game/edit/5500938:
+  - check both uploads appear under Uploads, with "Windows" ticked for both;
+  - set the page's visibility (a push does not publish a draft page);
+  - optionally give the installer upload a display name such as "StageCraft3D Setup (installer)".
+- butler warns that an installer patches poorly between versions (0.09% savings here). Every installer update is a full ~564 MB download, while the `windows` folder channel patches.
