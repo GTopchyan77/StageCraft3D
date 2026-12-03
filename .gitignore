@@ -1,6 +1,10 @@
 # Unreal Engine Ignored Folders
 Binaries/
-Build/
+# Build/ holds generated files (FileOpenOrder logs), except the application icon that UBT embeds in the executables.
+Build/*
+!Build/Windows/
+Build/Windows/*
+!Build/Windows/Application.ico
 Intermediate/
 Saved/
 DerivedDataCache/

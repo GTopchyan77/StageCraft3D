@@ -81,10 +81,11 @@ if (-not (Test-Path $EngineBpt)) { Fail "the engine's BuildPatchTool.exe is miss
 Push-Location $Project
 try {
 	$Commit = (git rev-parse --short=7 HEAD).Trim()
-	$Dirty = @(git status --porcelain -- Source Config Content Plugins "$ProjectName.uproject")
+	# Build\Windows\Application.ico is compiled into the executables, so it counts as source too.
+	$Dirty = @(git status --porcelain -- Source Config Content Plugins Build "$ProjectName.uproject")
 } finally { Pop-Location }
 if ($Dirty.Count -gt 0 -and -not $AllowDirty) {
-	Fail "uncommitted changes in Source/Config/Content/Plugins ($($Dirty.Count) paths, e.g. '$($Dirty[0].Trim())'). Commit them, or pass -AllowDirty for a build that is not for testers."
+	Fail "uncommitted changes in Source/Config/Content/Plugins/Build ($($Dirty.Count) paths, e.g. '$($Dirty[0].Trim())'). Commit them, or pass -AllowDirty for a build that is not for testers."
 }
 $DirtyTag = if ($Dirty.Count -gt 0) { '-dirty' } else { '' }
 # A reused package is named after the source it was built from, not after whatever is checked out now.

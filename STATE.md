@@ -12460,8 +12460,55 @@ All times in ms.
 **Commit:** uncommitted (working tree).
 
 **Known issues / follow-ups**
-- **Gevor**, on https://itch.io/game/edit/5500938:
+- **The builds belong to game 5500987, not 5500938** (checked 2026-12-03, after Gevor reported an empty Uploads list on edit/5500938).
+  - butler's upload API (`api.itch.io/wharf/channels?target=gevorg-7788/stagecraft3d-v1`) reports `game_id=5500987` for both channel uploads.
+  - Gevor has two itch.io projects: `gevorg-7788.itch.io/stagecraft3d` and `gevorg-7788.itch.io/stagecraft3d-v1`. Both are titled "StageCraft3D" and both are password-protected.
+  - edit/5500938 is therefore the other project, most likely `stagecraft3d` (the lower id). The anonymous pages do not show their ids, and the butler key (scope `wharf`) gets 403 on `/profile`, so the mapping is not confirmed.
+  - Either use https://itch.io/game/edit/5500987, or re-run `PublishItch.ps1 -ItchGame <slug of 5500938>`.
+- **Gevor**, on the project that receives the builds:
   - check both uploads appear under Uploads, with "Windows" ticked for both;
+  - delete the empty "External file" entry on edit/5500938;
   - set the page's visibility (a push does not publish a draft page);
   - optionally give the installer upload a display name such as "StageCraft3D Setup (installer)".
 - butler warns that an installer patches poorly between versions (0.09% savings here). Every installer update is a full ~564 MB download, while the `windows` folder channel patches.
+
+## #139 — StageCraft3D application icon and itch.io cover from the vector logo (2026-12-03)
+
+**What & why**
+- **Request.** Gevor wants his logo `S3D_v3_isometric_light.svg` as the official application icon. It should appear on the executables, so on shortcuts and the taskbar, and on the installer. He also wants an itch.io cover from the same logo, and the result published to `gevorg-7788/stagecraft3d-v1`.
+- **Logo source.** The SVG is copied unchanged to `Design/S3D_v3_isometric_light.svg`: 1024×1024, a rounded dark tile with a stage, a beam and a moving head. It has no scripts and no external references.
+- **Where UE takes the icon from.**
+  - UBT embeds `<Project>/Build/Windows/Application.ico` in every game binary (`UEBuildWindows.GetWindowsApplicationIcon`, `VCToolChain.cs`).
+  - UAT copies the same file onto the `StageCraft3D.exe` launcher stub (`WinPlatform.Automation.cs`: `GroupIconResource.FromIco`).
+  - So the one file covers the stub, which the Desktop and Start-menu shortcuts and the taskbar use, and the Shipping binary.
+- **New `Scripts/Release/BuildAppIcon.ps1`** turns the SVG into both outputs. Headless Edge does the rendering: Inkscape, ImageMagick and resvg are not installed, and the `python` on PATH is the Store stub.
+  - **`Build/Windows/Application.ico`:** layers 256, 128, 64, 48, 32 and 16 px. Each is rasterised from the vector at its own size on one transparent sheet, not downscaled, so 16 and 32 px stay sharp. The 256 layer is PNG; the others are 32-bit DIBs with an AND mask.
+  - **`Design/StageCraft3D_Cover.png`:** 1260×1000 (the itch.io cover ratio 630×500 at 2×). The logo sits on its own background gradient.
+  - The script uses a throwaway Edge profile under `Saved/AppIcon` and deletes it afterwards.
+- **`.gitignore`:** `Build/` was ignored entirely. It now ignores `Build/*` and `Build/Windows/*` except `Application.ico`, so the generated FileOpenOrder logs stay ignored.
+- **`Scripts/Release/PublishItch.ps1`:**
+  - The generated `.iss` sets `SetupIconFile` to `Build\Windows\Application.ico`. The script refuses to build an installer without that file.
+  - Both shortcuts set `IconFilename` to the installed `StageCraft3D.exe`, which carries the embedded icon.
+- **`Scripts/Release/PrepareEpicPlaytest.ps1`:** the uncommitted-changes check now includes `Build`, because the icon is compiled into the executables.
+
+**Files changed**
+- `Design/S3D_v3_isometric_light.svg` (new), `Design/StageCraft3D_Cover.png` (new), `Build/Windows/Application.ico` (new)
+- `Scripts/Release/BuildAppIcon.ps1` (new), `Scripts/Release/PublishItch.ps1`, `Scripts/Release/PrepareEpicPlaytest.ps1`
+- `.gitignore`, `STATE.md`
+
+**Verification** (Claude, 2026-12-03)
+- **ICO directory:** reserved 0, type 1, 6 entries, all 32 bpp. The 256 layer is PNG (11 477 bytes) and decodes to 256×256 with transparent corners. The 128, 64, 48, 32 and 16 layers are DIBs with a 40-byte header.
+- **Decoding:** Windows decodes every DIB layer at its size with transparent corners. System.Drawing.Icon cannot read PNG layers, so it returns 128 for 256; that is a limitation of System.Drawing, not of the file.
+- **Looked at:**
+  - all decoded layers;
+  - the cover;
+  - the icon extracted from a dry-run `StageCraft3D-Setup.exe`, which shows the new logo.
+- **Dry-run `PublishItch.ps1`** (existing release `playtest-20261203-1110-2cea940-Windows`): exit 0, and ISCC printed nothing (no warnings). The `.iss` has the `SetupIconFile` and `IconFilename` lines.
+- Both changed scripts parse with 0 errors and are pure ASCII.
+- **Packaged executables with the icon:** see #140.
+
+**Commit:** see #140.
+
+**Known issues / follow-ups**
+- The itch.io cover is not uploaded by butler. Gevor uploads `Design/StageCraft3D_Cover.png` as the cover image on the edit page.
+- If the logo changes, re-run `BuildAppIcon.ps1`, then commit the SVG and the generated `.ico`/`.png` together.

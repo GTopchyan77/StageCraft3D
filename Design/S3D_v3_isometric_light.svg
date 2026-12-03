@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b2f38"/>
+      <stop offset="1" stop-color="#14161b"/>
+    </linearGradient>
+    <linearGradient id="cone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe45c" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#ff3b30" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="200" fill="url(#bg)"/>
+  <!-- stage platform -->
+  <polygon points="512,560 800,700 512,840 224,700" fill="#9aa0aa"/>
+  <polygon points="224,700 512,840 512,900 224,760" fill="#6b717b"/>
+  <polygon points="512,840 800,700 800,760 512,900" fill="#50555e"/>
+  <!-- beam -->
+  <polygon points="498,330 526,330 640,700 384,700" fill="url(#cone)"/>
+  <ellipse cx="512" cy="700" rx="128" ry="64" fill="#ffd23f" opacity="0.9"/>
+  <ellipse cx="512" cy="700" rx="70" ry="35" fill="#fff4b0"/>
+  <!-- truss bar -->
+  <rect x="332" y="120" width="360" height="30" rx="8" fill="#c9ced6"/>
+  <rect x="488" y="150" width="48" height="36" fill="#7d838d"/>
+  <!-- moving head -->
+  <path d="M440 186 H584 V250 Q584 290 512 290 Q440 290 440 250 Z" fill="#3b4049"/>
+  <circle cx="512" cy="300" r="52" fill="#20232a" stroke="#c9ced6" stroke-width="6"/>
+  <ellipse cx="512" cy="336" rx="36" ry="14" fill="#fff4b0"/>
+</svg>

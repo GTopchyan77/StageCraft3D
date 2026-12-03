@@ -121,6 +121,9 @@ if ($NoInstaller) {
 } else {
 	$Iss = Join-Path $ItchDir "$ProductName.iss"
 	$PrereqRel = $Release.prereq.Path.Replace('/', '\')
+	# The same icon UBT embeds in the executables (Scripts/Release/BuildAppIcon.ps1), so Setup.exe looks like the game it installs.
+	$AppIcon = Join-Path $Project 'Build\Windows\Application.ico'
+	if (-not (Test-Path $AppIcon)) { throw "No application icon at $AppIcon. Run Scripts\Release\BuildAppIcon.ps1." }
 	# AppId must never change: Windows recognises an update of an installed StageCraft3D by it.
 	$IssText = @"
 #define SourceDir "$StageDir"
@@ -138,6 +141,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=$ItchDir
 OutputBaseFilename=$ProductName-Setup
+SetupIconFile=$AppIcon
 UninstallDisplayIcon={app}\$ProductName.exe
 Compression=lzma2/max
 SolidCompression=yes
@@ -150,8 +154,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: ".itch.toml"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\$ProductName"; Filename: "{app}\$ProductName.exe"
-Name: "{autodesktop}\$ProductName"; Filename: "{app}\$ProductName.exe"; Tasks: desktopicon
+; Shortcuts take the icon embedded in the launcher stub, which UAT copies from Build\Windows\Application.ico.
+Name: "{autoprograms}\$ProductName"; Filename: "{app}\$ProductName.exe"; IconFilename: "{app}\$ProductName.exe"
+Name: "{autodesktop}\$ProductName"; Filename: "{app}\$ProductName.exe"; IconFilename: "{app}\$ProductName.exe"; Tasks: desktopicon
 
 [Run]
 ; The Shipping binary does not start without the Visual C++ runtime; the itch app and the Epic launcher install it themselves.
