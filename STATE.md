@@ -12507,8 +12507,40 @@ All times in ms.
 - Both changed scripts parse with 0 errors and are pure ASCII.
 - **Packaged executables with the icon:** see #140.
 
-**Commit:** see #140.
+**Commit:** `8a44275`.
 
 **Known issues / follow-ups**
 - The itch.io cover is not uploaded by butler. Gevor uploads `Design/StageCraft3D_Cover.png` as the cover image on the edit page.
 - If the logo changes, re-run `BuildAppIcon.ps1`, then commit the SVG and the generated `.ico`/`.png` together.
+
+## #140 — StageCraft3D build with the new icon published to itch.io (gevorg-7788/stagecraft3d-v1) (2026-12-03)
+
+**What & why**
+- **Request.** Gevor asked to package the #139 icon into a new Shipping build and publish both itch.io channels to `gevorg-7788/stagecraft3d-v1` (game 5500987, #138).
+- **Package.** `PrepareEpicPlaytest.ps1` from `8a44275` printed READY `playtest-20261203-1251-8a44275-Windows`:
+  - BuildCookRun 4.5 min, 0 error lines; offline build (empty BaseUrl);
+  - no `User*.ini` in the pak; 0/6 dev-only commands in the 164.1 MB Shipping binary;
+  - 28 files, 0.74 GB, reinstalled byte for byte by BuildPatchTool, with the manifest launching `StageCraft3D.exe`;
+  - the installed copy ran 60 s through the stub (1378 MB working set, no crash report).
+- **Icon in the package.** The shell icons extracted from `StageCraft3D.exe` (stub) and `ModularSceneBuilder/Binaries/Win64/StageCraft3D-Win64-Shipping.exe` both show the new logo (inspected as images).
+- **Publish.**
+  - `PublishItch.ps1` staged 28 files plus `.itch.toml` and built `StageCraft3D-Setup.exe` (564 MB, with the new icon).
+  - It pushed `windows` as a patch on build 2580047: 99.91% re-used, 733.50 KiB fresh data, a 288 KiB patch. The new build is #2580577.
+  - `butler push … StageCraft3D-Setup.exe …:windows-installer` was a 563.29 MiB patch (0.14% savings, as expected for an installer). The new build is #2580578.
+
+**Files changed**
+- `STATE.md` only. Artifacts are under git-ignored `Saved\EpicPlaytest\Releases\playtest-20261203-1251-8a44275-Windows` and `Saved\Itch\playtest-20261203-1251-8a44275-Windows`.
+
+**Verification** (Claude, 2026-12-03)
+- `butler status gevorg-7788/stagecraft3d-v1` shows `windows` #2580577 processed (√), and then `windows-installer` #2580578 processed (√). Both channels carry version `playtest-20261203-1251-8a44275-Windows`.
+- **Not verified:**
+  - downloading from itch.io and installing;
+  - the shortcut and taskbar icons on a machine that installed the game (Windows caches icons; an earlier install may show the old icon until its icon cache refreshes).
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **Stub version info.** The `StageCraft3D.exe` stub's version info still says Product name `BootstrapPackagedGame`: UAT copies only the icon onto the engine's bootstrap exe, not its version strings. It is visible only in the file's Properties > Details. Not changed.
+- **Gevor:**
+  - upload `Design/StageCraft3D_Cover.png` as the cover on https://itch.io/game/edit/5500987;
+  - the #138 page follow-ups (visibility, empty External file on 5500938).
