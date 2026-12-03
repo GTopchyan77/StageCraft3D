@@ -25,9 +25,11 @@ $Project     = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $ProjectName = 'ModularSceneBuilder'
 if (-not $PackageDir) { $PackageDir = Join-Path $Project 'Saved\EpicPlaytest\Package' }
 $BuildRoot   = Join-Path $PackageDir 'Windows'
+# Executables carry the game target's name (Source/StageCraft3D.Target.cs); the folder inside the build keeps the project name.
+$TargetName  = 'StageCraft3D'
 # The launcher starts the root stub; it starts the Shipping binary in Binaries\Win64 and passes the arguments on.
-$AppLaunch   = "$ProjectName.exe"
-$ShippingRel = "$ProjectName\Binaries\Win64\$ProjectName-Win64-Shipping.exe"
+$AppLaunch   = "$TargetName.exe"
+$ShippingRel = "$ProjectName\Binaries\Win64\$TargetName-Win64-Shipping.exe"
 # UE 5.8's -prereqs stages the Visual C++ runtime installer (there is no UEPrereqSetup any more); the Shipping binary needs it.
 $PrereqRel   = 'Engine\Extras\Redist\en-us\vc_redist.x64.exe'
 $Checks      = New-Object System.Collections.Generic.List[string]
@@ -252,7 +254,7 @@ $Started = Get-Date
 # Stop early only when nothing is running any more: the game went away, or the stub ended without ever starting it.
 while (((Get-Date) - $Started).TotalSeconds -lt $LaunchSeconds) {
 	Start-Sleep -Seconds 2
-	$Now = Get-CimInstance Win32_Process -Filter "Name = '$ProjectName-Win64-Shipping.exe'" | Where-Object { $_.ExecutablePath -eq $InstalledExe } | Select-Object -First 1
+	$Now = Get-CimInstance Win32_Process -Filter "Name = '$TargetName-Win64-Shipping.exe'" | Where-Object { $_.ExecutablePath -eq $InstalledExe } | Select-Object -First 1
 	if ($Game -and -not $Now) { break }
 	if ($Now) { $Game = $Now }
 	if (-not $Game -and $Stub.HasExited -and ((Get-Date) - $Started).TotalSeconds -gt 15) { break }

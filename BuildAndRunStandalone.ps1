@@ -26,6 +26,8 @@ $ErrorActionPreference = 'Stop'
 $Project     = $PSScriptRoot
 $ProjectName = 'ModularSceneBuilder'
 $UProject    = Join-Path $Project "$ProjectName.uproject"
+# The player-facing executables are named after the game target (Source/StageCraft3D.Target.cs); folders keep the project name.
+$TargetName  = 'StageCraft3D'
 if (-not $OutputDir) { $OutputDir = Join-Path $Project "Saved\StandaloneBuild\$Config" }
 $LogDir = Join-Path $Project 'Saved\StandaloneBuild\Logs'
 
@@ -46,15 +48,15 @@ function Find-PackagedExe {
 	if (-not (Test-Path $OutputDir)) { return $null }
 	$Suffix = if ($Config -eq 'Shipping') { '-Win64-Shipping' } else { '' }
 	# The executable at the package root is a launcher stub that starts this one; starting it directly gives the real PID.
-	$Exe = Join-Path $OutputDir "Windows\$ProjectName\Binaries\Win64\$ProjectName$Suffix.exe"
+	$Exe = Join-Path $OutputDir "Windows\$ProjectName\Binaries\Win64\$TargetName$Suffix.exe"
 	if (Test-Path $Exe) { Get-Item $Exe } else { $null }
 }
 
 function Assert-NothingLocked {
-	$Running = Get-CimInstance Win32_Process -Filter "Name LIKE 'UnrealEditor%' OR Name LIKE '$ProjectName%'" -ErrorAction SilentlyContinue
+	$Running = Get-CimInstance Win32_Process -Filter "Name LIKE 'UnrealEditor%' OR Name LIKE '$TargetName%'" -ErrorAction SilentlyContinue
 	$Editors = @($Running | Where-Object { $_.Name -like 'UnrealEditor*' -and $_.CommandLine -like "*$ProjectName.uproject*" })
 	if ($Editors.Count -gt 0) { throw "The editor has $ProjectName open (PID $($Editors[0].ProcessId)). Close it first: the cook and the build need its files." }
-	$Packaged = @($Running | Where-Object { $_.Name -like "$ProjectName*" -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($OutputDir, [StringComparison]::OrdinalIgnoreCase) })
+	$Packaged = @($Running | Where-Object { $_.Name -like "$TargetName*" -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($OutputDir, [StringComparison]::OrdinalIgnoreCase) })
 	if ($Packaged.Count -gt 0) { throw "A packaged $ProjectName is still running from $OutputDir (PID $($Packaged[0].ProcessId)). Close it first." }
 }
 
@@ -69,7 +71,7 @@ if (-not $SkipBuild) {
 	$Log = Join-Path $LogDir "BuildCookRun-$Config.log"
 
 	$UATArgs = @(
-		'BuildCookRun', "-project=`"$UProject`"", '-noP4', '-utf8output', '-unattended',
+		'BuildCookRun', "-project=`"$UProject`"", "-target=$TargetName", '-noP4', '-utf8output', '-unattended',
 		'-platform=Win64', "-clientconfig=$Config", '-build', '-cook', '-stage', '-pak', '-prereqs',
 		'-archive', "-archivedirectory=`"$OutputDir`""
 	)

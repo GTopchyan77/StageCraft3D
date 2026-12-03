@@ -21,7 +21,9 @@ if (-not (Test-Path $ReleaseFile)) { throw "No release record at $ReleaseFile. R
 $Release = Get-Content -Raw $ReleaseFile | ConvertFrom-Json
 
 # The package must still be the one that was rehearsed: a later package into the same folder would upload unchecked bytes.
-$ShippingExe = Join-Path $Release.buildRoot 'ModularSceneBuilder\Binaries\Win64\ModularSceneBuilder-Win64-Shipping.exe'
+# release.json records the stub; the Shipping binary next to it carries the same target name (StageCraft3D.exe since STATE.md #137).
+$TargetName = [IO.Path]::GetFileNameWithoutExtension($Release.appLaunch)
+$ShippingExe = Join-Path $Release.buildRoot "ModularSceneBuilder\Binaries\Win64\$TargetName-Win64-Shipping.exe"
 if (-not (Test-Path $ShippingExe) -or (Get-FileHash $ShippingExe -Algorithm SHA256).Hash -ne $Release.shippingExeSha256) {
 	throw "The package in $($Release.buildRoot) is not the one rehearsed for $BuildVersion. Run PrepareEpicPlaytest.ps1 again."
 }
@@ -30,9 +32,20 @@ if ($Release.commit -like '*-dirty') { throw "$BuildVersion was packaged from un
 $Missing = @('EPIC_ORGANIZATION_ID', 'EPIC_PRODUCT_ID', 'EPIC_ARTIFACT_ID', 'EPIC_BPT_CLIENT_ID', 'EPIC_BPT_CLIENT_SECRET') |
 	Where-Object { -not [Environment]::GetEnvironmentVariable($_) }
 if ($Missing) { throw "Set these environment variables first (Docs/Release/EpicPlaytest.md section 3): $($Missing -join ', ')" }
-if (-not $BuildPatchTool -or -not (Test-Path $BuildPatchTool)) { throw 'Pass -BuildPatchTool or set EPIC_BPT_PATH to the BuildPatchTool.exe downloaded from the Developer Portal.' }
-$Help = (& $BuildPatchTool -help 2>&1 | Out-String)
-if ($Help -notmatch 'UploadBinary') { throw "$BuildPatchTool has no UploadBinary mode (the engine's copy only chunks locally). Use the Developer Portal download." }
+# Product, artifact and sandbox ids are 32 hex digits in the portal; a pasted name or a stray space fails here, not inside the tool.
+foreach ($Name in 'EPIC_PRODUCT_ID', 'EPIC_ARTIFACT_ID') {
+	if ([Environment]::GetEnvironmentVariable($Name) -notmatch '^[0-9a-fA-F]{32}$') { throw "$Name is not a 32-digit hex id as the Developer Portal shows it." }
+}
+if ($env:EPIC_ARTIFACT_ID -eq $env:EPIC_PRODUCT_ID) { throw 'EPIC_ARTIFACT_ID is the product id; use the playtest artifact id from Artifacts and Binaries.' }
+# A dry run checks everything above and prints the command before the portal tool is downloaded; a real upload needs the tool.
+$ToolProblem = $null
+if (-not $BuildPatchTool -or -not (Test-Path $BuildPatchTool)) {
+	$ToolProblem = 'Pass -BuildPatchTool or set EPIC_BPT_PATH to the BuildPatchTool.exe downloaded from the Developer Portal.'
+} elseif ((& $BuildPatchTool -help 2>&1 | Out-String) -notmatch 'UploadBinary') {
+	$ToolProblem = "$BuildPatchTool has no UploadBinary mode (the engine's copy only chunks locally). Use the Developer Portal download."
+}
+if ($ToolProblem -and -not $DryRun) { throw $ToolProblem }
+if (-not $BuildPatchTool) { $BuildPatchTool = '<BuildPatchTool.exe>' }
 
 # BuildPatchTool keeps upload state here; it is safe to delete after the upload.
 $CloudDir = Join-Path $ReleaseDir 'UploadCloud'
@@ -47,7 +60,10 @@ $BptArgs = @(
 )
 Write-Output "Uploading $BuildVersion (commit $($Release.commit), cloud: $($Release.cloud)) to artifact $env:EPIC_ARTIFACT_ID"
 Write-Output "  $BuildPatchTool $($BptArgs -join ' ')"
-if ($DryRun) { Write-Output 'Dry run: nothing uploaded.'; return }
+if ($DryRun) {
+	if ($ToolProblem) { Write-Output "Dry run: nothing uploaded. Before the real upload: $ToolProblem" } else { Write-Output 'Dry run: nothing uploaded.' }
+	return
+}
 
 $Log = Join-Path $ReleaseDir 'BuildPatchTool-upload.log'
 $ErrorActionPreference = 'Continue'

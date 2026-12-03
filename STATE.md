@@ -12289,3 +12289,136 @@ All times in ms.
 - **The MCP token in git.** `Config/UserEngine.ini` is still tracked, so the token is in git history. It only guards a local editor bridge. To stop sharing it, Gevor could `git rm --cached Config/UserEngine.ini` and add it to `.gitignore`; the plugin re-provisions it at editor start. A new token comes from deleting the line, or from `npm run set-token` in `Plugins/UnrealNGGMCP/Source/ThirdParty/unrealngg-mcp/`. Gevor's decision, because it changes how his other computers get the token.
 - **Scripted runs:** in these runs the final `quit` step never fired, and the harness ended the game at its timeout. Earlier steps ran, and restores completed. Not investigated.
 - **Pre-existing mojibake** (from 2026-11-06, not touched): `Scripts/Content/build_starter_stages.ps1` has a double-encoded `§` in a comment.
+
+## #135 — Epic portal identifiers recorded; upload dry run works before the portal BuildPatchTool is installed (2026-12-01)
+
+**What & why**
+- **Request.** Gevor reported his Epic Developer Portal progress (2026-12-01):
+  - organization `StageCraft3D` is created;
+  - product `StageCraft3D` has Product ID `92098439c5ed49c2b62bc33b68d10c88`;
+  - the **Live** sandbox is `c38d330e6be243ceba19f614903e62f3`.
+  He asked to record them (no secrets), check this computer's BuildPatchTool and environment, run safe checks, and hand over the exact commands and the remaining portal steps.
+- **Found on this computer:**
+  - `C:\Tools\BuildPatchTool\Engine\Binaries\Win64\BuildPatchTool.exe` does not exist (`C:\Tools` holds `caddy-2.10.0` and `UEBlueprintMCP`).
+  - The only other BuildPatchTool is the source under a UE 5.6 download in `Downloads`, plus the engine's local-only v1.9.0. Neither can upload, so the portal download is still needed.
+  - None of `EPIC_ORGANIZATION_ID`, `EPIC_PRODUCT_ID`, `EPIC_ARTIFACT_ID`, `EPIC_BPT_CLIENT_ID`, `EPIC_BPT_CLIENT_SECRET` or `EPIC_BPT_PATH` is set in the Process, User or Machine scope. Only the names were checked; no values were read.
+- **The ID Gevor sent is the public Live sandbox.** The playtest is labelled only in **Stage**. The doc records the Live id with "never label a playtest build here", and the Stage id as "not recorded yet".
+- **`Scripts/Release/UploadEpicPlaytest.ps1`:**
+  - It now checks that `EPIC_PRODUCT_ID` and `EPIC_ARTIFACT_ID` are 32 hex digits, and refuses an artifact id equal to the product id (the likely paste mistake).
+  - `-DryRun` now only reports a missing or engine BuildPatchTool, so the IDs and the release can be checked before the tool is downloaded. A real upload still refuses it.
+  - Product, artifact and sandbox ids are not secrets: they name things, and every call needs the client secret. They stay out of the script anyway, which reads them from the session.
+- **`Docs/Release/EpicPlaytest.md`:**
+  - new "Confirmed identifiers" table (organization, product id, Live sandbox id with the warning, Stage sandbox, artifact, first build);
+  - section 1 step 6 notes where the sandbox ids are;
+  - the section 3 command has the product id filled in;
+  - the section 3 refusal list is updated.
+
+**Files changed**
+- `Scripts/Release/UploadEpicPlaytest.ps1`, `Docs/Release/EpicPlaytest.md`, `STATE.md`.
+
+**Verification** (Claude, 2026-12-01)
+- Six cases ran in child PowerShell processes with the real product id and obvious placeholders (`o-placeholder`, `placeholder-client`, a dummy artifact id, `placeholder-not-a-secret`), all set for that process only.
+  - **Dry run (no portal tool):** exit 0. The rehearsed package still matches (Shipping exe SHA-256 from `release.json`). It printed the full `-mode=UploadBinary` command with `-ClientSecretEnvVar="EPIC_BPT_CLIENT_SECRET"`; the placeholder secret value never appeared. It ended "Before the real upload: Pass -BuildPatchTool or set EPIC_BPT_PATH…".
+  - **Refused, exit 1 each:**
+    - a real upload without the tool;
+    - the engine BuildPatchTool ("no UploadBinary mode");
+    - artifact id = product id;
+    - product id `StageCraft3D` ("not a 32-digit hex id");
+    - the secret variable missing.
+- `UploadEpicPlaytest.ps1` parses with 0 errors and is ASCII. The doc is valid UTF-8. No placeholder value is in a tracked file.
+- **Not verified:** a real upload and everything in the portal (the portal BuildPatchTool and the BuildPatchTool credentials do not exist yet).
+
+**Commit:** uncommitted (working tree). STATE #134 carries `f66bccd` and `132251b`; its note is `ae46662`.
+
+**Known issues / follow-ups**
+- **Gevor:**
+  - create the playtest artifact and the BuildPatchTool credentials;
+  - download the portal BuildPatchTool to `C:\Tools\BuildPatchTool\`;
+  - note the Organization ID and the **Stage** sandbox id;
+  - then run the upload (`Docs/Release/EpicPlaytest.md` section 3), label for Stage only, set up the Player Group and keys (sections 4 and 6).
+
+## #136 — Epic Organization ID recorded (2026-12-01)
+
+**What & why**
+- **Request.** Gevor sent the Organization ID of `StageCraft3D` (country Armenia), `o-bu8sealnalquc97xgk6rn6clmy5r6v`, to record next to the product and Live sandbox ids (#135), and asked again for the BuildPatchTool check, the exact upload commands and the portal steps.
+- **Two spellings in his message.** The identifier list had `o-bu8sealnalquc97xgk6rn6clmy5r6v`; the instructions twice had `o-bu8sealnalnalquc97xgk6rn6clmy5r6v` (an extra `nal`). The list's spelling is recorded because it was given as the confirmed value. Gevor must confirm it against the portal (Organization settings) before uploading; a wrong id fails the upload with an authorization error, not silently.
+- **`Docs/Release/EpicPlaytest.md`:** the identifiers table has the organization id, and the section 3 command has it filled in. Organization ids are not secrets, for the same reason as #135.
+- **Still not on this computer:** `C:\Tools\BuildPatchTool\Engine\Binaries\Win64\BuildPatchTool.exe` does not exist (`C:\Tools` holds `caddy-2.10.0` and `UEBlueprintMCP`). No `EPIC_*` variable is set in the Process, User or Machine scope (names checked only).
+
+**Files changed**
+- `Docs/Release/EpicPlaytest.md`, `STATE.md`.
+
+**Verification** (Claude, 2026-12-01)
+- Dry run in a child PowerShell process with the real organization and product ids and placeholder artifact id, client id and secret: exit 0. The rehearsed package still matches, and the printed command has `-OrganizationId="o-bu8sealnalquc97xgk6rn6clmy5r6v"` and `-ClientSecretEnvVar="EPIC_BPT_CLIENT_SECRET"`; the placeholder secret value is not in the output. It ended "Before the real upload: Pass -BuildPatchTool or set EPIC_BPT_PATH…".
+- **Not verified:** that the organization id is spelled as in the portal, a real upload, and everything in the portal.
+
+**Commit:** uncommitted (working tree), together with #135.
+
+**Known issues / follow-ups**
+- **Gevor:** confirm the organization id spelling; then the #135 follow-ups (artifact, BuildPatchTool credentials and download, Stage sandbox id, upload, Stage-only label, Player Group, keys).
+
+## #137 — Player-facing name StageCraft3D (executable and window title); itch.io publishing with butler, no manual zip (2026-12-03)
+
+**What & why**
+- **Request.** Gevor asked for three things:
+  - the packaged executable and the window title should say `StageCraft3D` instead of `ModularSceneBuilder`, without renaming the C++ modules;
+  - a script that publishes to itch.io (https://itch.io/game/edit/5500938) with butler, replacing his manual zip, and optionally builds a one-file `StageCraft3D-Setup.exe` with Inno Setup;
+  - a check of which tools are installed.
+- **Executable name comes from the game target, not from ini.**
+  - `ProjectName` in `GeneralProjectSettings` does not rename any file. For a code project, UAT names the root launcher stub `<TargetName>.exe` (`Engine/Source/Programs/AutomationTool/Win/WinPlatform.Automation.cs`, `BootstrapExeName`), and UBT names the binary `<TargetName>-Win64-Shipping.exe`.
+  - So `Source/ModularSceneBuilder.Target.cs` is renamed (`git mv`) to `Source/StageCraft3D.Target.cs`, class `StageCraft3DTarget`, with identical rules. Lyra (`Lyra.uproject` with `LyraGame.Target.cs`) uses the same pattern.
+  - Unchanged: the `.uproject`, the modules and `/Script/ModularSceneBuilder.*` config sections, the editor target `ModularSceneBuilderEditor` (so `RunEditor.bat` is unaffected), the folder inside the build (`ModularSceneBuilder/Content/Paks`, `[Staging]` deny paths) and the players' save folder `%LOCALAPPDATA%\ModularSceneBuilder\Saved`. Existing profiles and their integrity hashes therefore still load.
+  - Renaming the `.uproject` was rejected: it would move every player's save folder and touch every config path.
+- **`Config/DefaultGame.ini`:**
+  - `ProjectName=StageCraft3D` becomes the executable's Windows *ProductName* (UBT `UEBuildWindows.cs` reads it into `WindowsPlatform.ProductName`, then `PROJECT_PRODUCT_NAME`).
+  - `ProjectDisplayedTitle=INVTEXT("StageCraft3D")` is the window title.
+  - `BuildTarget=StageCraft3D` under `ProjectPackagingSettings` makes the editor's Package menu use the same target.
+  - Nothing in `DefaultEngine.ini` sets the window title, so it is unchanged.
+- **Scripts follow the new name:**
+  - `BuildAndRunStandalone.ps1` passes `-target=StageCraft3D` to BuildCookRun and finds and guards `StageCraft3D*.exe`.
+  - `PrepareEpicPlaytest.ps1` sets `AppLaunch` to `StageCraft3D.exe` and checks for `StageCraft3D-Win64-Shipping.exe`.
+  - `UploadEpicPlaytest.ps1` derives the Shipping binary from `release.json`'s `appLaunch`, so a release prepared before this change still uploads.
+- **New `Scripts/Release/PublishItch.ps1`:**
+  - It publishes only a build that `PrepareEpicPlaytest.ps1` checked: `release.json` must exist, its Shipping exe SHA-256 must match, it must not be `-dirty`, and its stub must be `StageCraft3D.exe`. This keeps one release gate (pak config without `User*.ini`, dev-command scan, install rehearsal) instead of a second copy that could drift.
+  - It stages the shipped files to `Saved\Itch\<version>\windows`. It drops exactly the `FileIgnoreList` entries (`.pdb`, `Manifest_*.txt`), fails if the file count differs from the release or any symbol remains, and writes `.itch.toml` so the itch app starts `StageCraft3D.exe`.
+  - If Inno Setup 6 is found (PATH, uninstall registry, default folders), it builds `StageCraft3D-Setup.exe`: fixed AppId, Program Files, runs the staged `vc_redist.x64.exe` quietly, Start-menu shortcut, optional desktop icon.
+  - It runs `butler push <dir> <ITCH_USER>/stagecraft3d:windows --userversion <BuildVersion>`.
+  - No credential passes through it. butler reads `BUTLER_API_KEY` or its own `butler login` key. Without either, the script refuses instead of hanging in butler's interactive login.
+- **New `Docs/Release/ItchIo.md`** covers setup and each release. `Docs/Release/EpicPlaytest.md` has the new launch name, the executable-name limit and the window title.
+- **Tools on this computer (2026-12-03):** neither `butler` nor Inno Setup (`ISCC.exe`) is installed. They are not on PATH, not in `%APPDATA%\itch\broth`, and not in the uninstall registry or default folders. winget 1.29 is available.
+
+**Files changed**
+- `Source/ModularSceneBuilder.Target.cs` → `Source/StageCraft3D.Target.cs` (renamed, class renamed, comment)
+- `Config/DefaultGame.ini`
+- `BuildAndRunStandalone.ps1`
+- `Scripts/Release/PrepareEpicPlaytest.ps1`, `Scripts/Release/UploadEpicPlaytest.ps1`, `Scripts/Release/PublishItch.ps1` (new)
+- `Docs/Release/ItchIo.md` (new), `Docs/Release/EpicPlaytest.md`, `STATE.md`
+
+**Verification** (Claude, 2026-12-03)
+- All four changed PowerShell scripts parse with 0 errors and are pure ASCII (PowerShell 5.1).
+- Game target: `Build.bat StageCraft3D Win64 Development -Project=… -NoHotReloadFromIDE` succeeded (29/29 actions, 372 s, 0 warning/error lines). It linked `Binaries/Win64/StageCraft3D.exe`, and the file's version info reads Product name `StageCraft3D`, so the `ProjectName` → ProductName path is confirmed.
+- `PublishItch.ps1` against a mock release (6 tiny files incl. a `.pdb` and a `Manifest_*.txt`), `-DryRun`:
+  - exit 0;
+  - staged exactly 4 files plus `.itch.toml` (`path = "StageCraft3D.exe"`), with no `.pdb` and no manifest;
+  - reported the missing Inno Setup and butler;
+  - printed `butler push …\Saved\Itch\mock-itch-test\windows exampleuser/stagecraft3d:windows --userversion mock-itch-test`.
+- Refusals: a real push without butler; the existing `playtest-20261201-1851-f66bccd-Windows` (stub `ModularSceneBuilder.exe`); and an exe changed after the release record. Mock files are deleted.
+- **Not verified:**
+  - a Shipping package with the new target (stub name, window title, ProductName);
+  - an Inno Setup build;
+  - a real butler push.
+
+**Commit:** uncommitted (working tree). The staged #135/#136 changes are still uncommitted too.
+
+**Known issues / follow-ups**
+- **Gevor:**
+  - install butler and run `butler login`, and set `ITCH_USER`. Optionally install Inno Setup.
+  - run `PrepareEpicPlaytest.ps1` (a new clean Shipping build, about 20 min), then `PublishItch.ps1`.
+  - The earlier playtest build `playtest-20261201-1851-f66bccd-Windows` still launches `ModularSceneBuilder.exe`. It can still go to Epic, but not to itch.io.
+- After the first new package, check:
+  - the build root has `StageCraft3D.exe`;
+  - the window title reads StageCraft3D;
+  - a saved profile from an older build still loads.
+- The Epic portal launch setting must say `StageCraft3D.exe` for builds prepared from now on (BuildPatchTool takes it from the script).
+- The itch app does not run the Visual C++ runtime installer. Players without it need `StageCraft3D-Setup.exe` or must run `vc_redist.x64.exe` once.
+- Stale `Binaries/Win64/ModularSceneBuilder*` game binaries from earlier Development builds are left on disk (git-ignored, unused).

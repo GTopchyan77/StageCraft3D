@@ -5,8 +5,20 @@ BuildPatchTool, make it playable in the private **Stage** sandbox, and give keys
 Nothing here makes the game public. Scripts: `Scripts/Release/PrepareEpicPlaytest.ps1`, `Scripts/Release/UploadEpicPlaytest.ps1`
 (STATE.md #133).
 
-Secrets and identifiers never go into the repository: BuildPatchTool credentials live in environment variables (section 3), keys
-are exported from the portal and sent to each tester privately (section 6).
+Secrets never go into the repository. The BuildPatchTool Client Secret lives only in a session environment variable (section 3),
+and access keys are exported from the portal and sent to each tester privately (section 6). The portal identifiers below are not
+secrets: they only name things, and every call still needs the client secret.
+
+### Confirmed identifiers
+
+| What | Value | Use |
+|---|---|---|
+| Organization `StageCraft3D` (Armenia) | `o-bu8sealnalquc97xgk6rn6clmy5r6v` | `EPIC_ORGANIZATION_ID` |
+| Product `StageCraft3D` | `92098439c5ed49c2b62bc33b68d10c88` | `EPIC_PRODUCT_ID` |
+| Sandbox **Live** | `c38d330e6be243ceba19f614903e62f3` | the **public** sandbox. **Never label a playtest build here.** |
+| Sandbox **Stage** | not recorded yet | the only sandbox the playtest is labelled for (section 4) |
+| Playtest artifact | not created yet | `EPIC_ARTIFACT_ID` (section 1, step 2) |
+| First playtest build | `playtest-20261201-1851-f66bccd-Windows` | `-BuildVersion` (STATE.md #134) |
 
 > Portal menu names below come from Epic's documentation and forum answers as of 2026-12. The Developer Portal changes; where a
 > name differs, follow the portal and correct this file.
@@ -18,8 +30,9 @@ are exported from the portal and sent to each tester privately (section 6).
 2. **Artifact.** Product → Epic Games Store → *Artifacts and Binaries*: create one artifact for the playtest client, for
    example `StageCraft3D Playtest`. Note its **Artifact ID**. An artifact holds one active binary per platform.
 3. **Launch settings** (asked for by BuildPatchTool, set by the scripts; listed here so the portal values can be checked):
-   - App launch: `ModularSceneBuilder.exe` (the stub at the build root; it starts
-     `ModularSceneBuilder/Binaries/Win64/ModularSceneBuilder-Win64-Shipping.exe` and passes the launcher's arguments on).
+   - App launch: `StageCraft3D.exe` (the stub at the build root; it starts
+     `ModularSceneBuilder/Binaries/Win64/StageCraft3D-Win64-Shipping.exe` and passes the launcher's arguments on). Builds
+     prepared before STATE.md #137 launch `ModularSceneBuilder.exe` instead; the scripts read the name from `release.json`.
    - App arguments: none.
    - Prerequisites: `Engine/Extras/Redist/en-us/vc_redist.x64.exe`, arguments `/install /quiet /norestart`, name
      "Microsoft Visual C++ Redistributable (x64)", id `vc_redist.x64-<file version>` (14.50.35719.0 with UE 5.8), so testers
@@ -31,6 +44,8 @@ are exported from the portal and sent to each tester privately (section 6).
    `C:\Tools\BuildPatchTool\Engine\Binaries\Win64\BuildPatchTool.exe`.
 6. **Player Group.** Product → *Player Groups*: create `StageCraft3D Playtest` and grant it access to the **Stage** sandbox (and
    its deployment). Private Dev and Stage sandboxes are reachable only by organization members and Player Group members.
+   Product Settings → *Sandboxes* lists Dev, Stage and Live. Note the Stage sandbox id in the table above. The Live id
+   (`c38d330e…`) is the public store, so do not grant the group anything there.
 
 ## 2. Build and rehearse (this computer)
 
@@ -70,8 +85,8 @@ The rehearsal starts the game once as this Windows user. Shipping keeps its user
 Set the identifiers for the session (never in a file in the repository):
 
 ```powershell
-$env:EPIC_ORGANIZATION_ID   = '<Organization ID>'
-$env:EPIC_PRODUCT_ID        = '<Product ID>'
+$env:EPIC_ORGANIZATION_ID   = 'o-bu8sealnalquc97xgk6rn6clmy5r6v'
+$env:EPIC_PRODUCT_ID        = '92098439c5ed49c2b62bc33b68d10c88'
 $env:EPIC_ARTIFACT_ID       = '<playtest Artifact ID>'
 $env:EPIC_BPT_CLIENT_ID     = '<BuildPatchTool Client ID>'
 $env:EPIC_BPT_CLIENT_SECRET = '<BuildPatchTool Client Secret>'   # paste from the password manager
@@ -84,7 +99,9 @@ The upload script refuses when:
 - the package is no longer the one rehearsed (Shipping binary hash);
 - the build came from uncommitted changes;
 - a variable is missing;
-- the BuildPatchTool has no `UploadBinary` mode.
+- the product or artifact id is not 32 hex digits, or the artifact id equals the product id;
+- the BuildPatchTool is missing or has no `UploadBinary` mode. `-DryRun` only reports this, so the IDs and the release can be
+  checked before the tool is downloaded.
 
 It passes the secret by name (`-ClientSecretEnvVar=EPIC_BPT_CLIENT_SECRET`), so it never appears on a command line or in the
 log (`Releases\<version>\BuildPatchTool-upload.log`). Later uploads send only the changed chunks. Close the PowerShell window
@@ -164,12 +181,13 @@ What it takes:
 - **No logs from testers.** Shipping writes no log by design (STATE.md #85). A crash leaves a dump under
   `%LOCALAPPDATA%\ModularSceneBuilder\Saved\Crashes`; ask testers for that folder, and symbolicate with
   `Releases\<version>\Symbols`. No crash reporter is staged.
-- **Executable name.** The executable is still `ModularSceneBuilder.exe` (the project name). The store and launcher show the
-  product name set in the portal.
+- **Executable name.** Since STATE.md #137 the executables are `StageCraft3D.exe` and `StageCraft3D-Win64-Shipping.exe` (the
+  game target is `Source/StageCraft3D.Target.cs`). The folder inside the build and the players' save folder keep the project
+  name `ModularSceneBuilder`. The store and launcher show the product name set in the portal.
 - **Code signing.** The executables are not code-signed, so SmartScreen may warn when the game is started outside the launcher.
 - **Development content in the build** (seen in the 2026-12-01 Shipping screenshot):
   - The game starts on `L_StageTest` (`GameDefaultMap` in `Config/DefaultEngine.ini`).
   - The Library lists test items ("Test Line Array Element", "Test Light", "Test Box Truss", "Test Crate"), because
     `/Game/StageCraft/Items` is always cooked.
-  - The window title is "ModularSceneBuilder".
+  - The window title was "ModularSceneBuilder"; since STATE.md #137 it is "StageCraft3D" (`ProjectDisplayedTitle`).
   - Hiding these from testers is a content decision for Gevor; the scripts do not change content.
