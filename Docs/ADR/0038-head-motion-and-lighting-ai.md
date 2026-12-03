@@ -1,6 +1,6 @@
 # ADR 0038: Physical head motion and the Lighting AI layer
 
-- **Status:** accepted (Gevor, 2026-12-03, STATE.md #141). The four open questions were settled the way this ADR recommends (§9). The phases are L0–L8 (§8). L0 (this ADR and the baseline, §7) is done; L1 is next.
+- **Status:** accepted (Gevor, 2026-12-03, STATE.md #141). The four open questions were settled the way this ADR recommends (§9). The phases are L0–L8 (§8). L0 (this ADR and the baseline, §7) is done (STATE.md #141); L1 (the model and the subsystem, §2.1–§2.2) is done (STATE.md #142); L2 is next.
 - **Related:**
   - ADR 0025 (output mix: one writer, layers), ADR 0026 §6 (HTP/LTP, masters), ADR 0027 (effects in the mix, effect weight), ADR 0029 (audio-reactive effects and flash safety).
   - ADR 0012 §3 and STATE.md #106–#109 (fixture benchmark; the light-rebuild workaround for moving heads), ADR 0018 §4.1 (moving-caster shadow limit), ADR 0037 (MegaLights rejected).
@@ -34,10 +34,14 @@ What is missing:
 - `StageHeadMotion` is pure: no UObject, any thread, unit-tested. Each axis follows a speed- and acceleration-limited profile: it accelerates, cruises and decelerates so as to stop on the target without overshoot. A new target mid-move plans from the current position and velocity, so a reversal decelerates first instead of snapping.
 - The target is clamped to the attribute's range. Moves never leave it, so a 540° pan takes the route the range allows. Large frame-time spikes (a hitch, a level load) are clamped before integrating, so a hitch never lets a head jump. Zero speed means snap: data without speeds keeps today's behaviour exactly.
 - It is deterministic for a given sequence of time steps (Rules §54), so tests are exact.
+- **Integration (L1 finding, STATE.md #142).** Each frame integrates the continuous time-optimal profile exactly, segment by segment (accelerate, cruise, brake in closed form). A per-frame braking speed computed from the frame's own dt was tried first: it was exact at a fixed frame rate but passed the target whenever dt changed between frames, which a real game loop always does. With exact integration the motion is independent of the frame rate, arrives in the frame containing the continuous move time, and never passes a target from rest.
+- **Passing a target is physical only.** A new command inside the braking distance of a fast head cannot be met within MaxAccel, so the head passes it and comes back. The range ends are hard stops.
 
-### 2.2 Ownership and ticking (L2)
+### 2.2 Ownership and ticking (L1 subsystem, L2 fixtures)
 
-- `UStageFixtureMotionSubsystem` (a `UTickableWorldSubsystem`, Game and PIE worlds) owns the physical states of the heads in motion. A fixture whose commanded pan or tilt changed registers itself. The subsystem moves its pivots each frame and drops it once it has settled within a small tolerance. `IsTickable()` is false with no head in motion, so an idle stage does not tick (Rules §21).
+- `UStageFixtureMotionSubsystem` (a `UTickableWorldSubsystem`, Game and PIE worlds; L1) owns the physical state of every registered head, keyed by its owner actor. The owner registers its head with limits and resting angles, commands it when its pan or tilt attribute changes, snaps it when it must not travel, and unregisters it on EndPlay. A head whose owner was destroyed without unregistering is dropped on the next tick or lookup. At most 4096 heads (ADR 0025 §3 bound); non-finite poses are refused.
+- **Ticking.** The subsystem's tick type is `Never` while no head travels and `Always` while one does, switched only on those transitions (`SetTickableTickType`). It is then not in the engine's tick list at rest at all, so an idle stage costs no per-frame work, not even an `IsTickable` query (Rules §21). Each tick steps only the travelling heads and broadcasts `OnHeadsMoved` once with the heads that moved. That broadcast is the seam L2 uses to move the pivots; a listener may command, snap or unregister heads.
+- **L2** registers the fixtures and moves their pivots from the physical angles.
 - **Rejected:** putting this in `UShowControlSubsystem`. It already owns the mix, fades, strobes, effects and DMX timing, and motion is presentation, not show state.
 - The pivot update keeps the measured engine workaround (`MarkRenderStateDirty` on the beam light; ADR 0012 §3, STATE.md #106): a moving head costs the same per frame as it does in a fade today. Heads now move for the length of their travel rather than the fade, so a snap cue costs frames it used to save. §7 has the baseline this is measured against in L2.
 - **Load, undo and placement snap.** Restoring a scene, undo or redo, applying item data and duplicating all put the physical state on the commanded value at once. Only live changes travel. The physical state is never saved.
@@ -121,8 +125,8 @@ Each phase ends with its tests, a STATE.md entry, and a commit only when Gevor s
 | # | Milestone | Acceptance |
 |---|---|---|
 | L0 | This ADR; 500-fixture baseline | Numbers in STATE.md #141 |
-| L1 | `StageHeadMotion` pure model | Unit tests: time to target, speed and acceleration never exceeded, no overshoot, mid-move reversal, range edges, frame-time spikes, zero speed snaps; mutations caught |
-| L2 | Motion subsystem, commanded/physical split, data and GDTF, Motion inspector rows | DMX out = commanded; no tick at idle; load, undo and duplicate snap; bench within budget (§7); scripted `-game` screenshots mid-move |
+| L1 | `StageHeadMotion` pure model and `UStageFixtureMotionSubsystem` (registry, travelling set, tick only while travelling, teardown) | Unit tests: time to target, speed and acceleration never exceeded, no overshoot, mid-move reversal, range edges, frame-time spikes, zero speed snaps; subsystem: idle out of the tick list, wake and sleep on travel, destroyed owners, re-entrant listeners, bound, teardown; mutations caught |
+| L2 | Fixtures on the motion subsystem (commanded/physical split, pivots from the physical angles), data and GDTF, Motion inspector rows | DMX out = commanded; no tick at idle; load, undo and duplicate snap; bench within budget (§7); scripted `-game` screenshots mid-move |
 | L3 | Dimmer curve, lamp lag, haze, moving-caster limit on physical motion | Unit tests; side-by-side screenshots |
 | L4 | Lighting AI layer in `StageShowMix`; override, blend, weight | `StageCraft.Show.OutputMix` extended: partial takeover, release blend, External refusal, recording without the AI, Bake as one undo step |
 | L5 | Track | Integration test: a moving prop followed within a stated angle after settling; destroying the target releases the fixtures |

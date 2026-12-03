@@ -983,7 +983,7 @@ Gevor's choices: automation tests on a harness game instance (not AFunctionalTes
 
 ## Phase 69 - Physical head motion and the Lighting AI layer (requested by Gevor 2026-12-03; STATE.md #141; ADR 0038)
 - [x] L0: ADR 0038 accepted with Gevor's answers (slew follows DMX input, AI below the programmer, cues leave the AI out with an explicit Bake, free tier); 500-fixture baseline (RunFixtureBench.ps1 -Move 1/0)
-- [ ] L1: StageHeadMotion pure model (speed/acceleration-limited, no overshoot, reversal, range edges, dt spikes, zero speed snaps) + unit tests
+- [x] L1: StageHeadMotion pure model (exact integration of the time-optimal profile: no overshoot from rest at any frame rate, reversal brakes, range end stops, dt spikes clamped, zero speed snaps) + UStageFixtureMotionSubsystem (registry keyed by owner actor, travelling set, out of the tick list at rest, teardown); tests StageCraft.Show.HeadMotion and StageCraft.Show.MotionSubsystem, mutations caught (STATE.md #142)
 - [ ] L2: UStageFixtureMotionSubsystem, commanded/physical split, fixture data speeds + GDTF (spec-checked) + MSpeed attribute, Motion inspector rows; bench within ADR 0038 §7 budget; -game screenshots mid-move
 - [ ] L3: dimmer curve, incandescent lag, haze-driven beam scattering, moving-caster limit on physical motion
 - [ ] L4: Lighting AI mix layer (below programmer), per-attribute takeover, release blend, weight, External refusal, recording without the AI, Bake AI

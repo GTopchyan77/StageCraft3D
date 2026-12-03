@@ -12592,8 +12592,83 @@ All times in ms.
 - `Saved/Config/WindowsEditor/GameUserSettings.ini` was backed up before the runs and is unchanged afterwards.
 - No code change, so no build or test suite was needed.
 
-**Commit:** uncommitted (working tree).
+**Commit:** `7c7f2f6`.
 
 **Known issues / follow-ups**
 - L1 next: `StageHeadMotion` and its unit tests (ADR 0038 §2.1, §8).
 - The baseline was taken with another UE editor open; L2's A/B repeats it in the same session rather than comparing with these numbers alone.
+
+## #142 — Phase 69 L1: physical head motion model (StageHeadMotion) and UStageFixtureMotionSubsystem (2026-12-03)
+
+**What & why**
+- **Request.** Gevor asked (2026-12-03) for Phase 69 L1 (ADR 0038): a pure, deterministic motor model for pan/tilt and the world subsystem that owns per-head physical state and ticks only while a head travels. Fixtures are not wired yet (L2). His brief also set the code style for this work: English comments only in `.h` files, none in `.cpp` files.
+- **`StageHeadMotion` (new, `Public/Show/StageHeadMotion.h`, pure, any thread).**
+  - **Types:** `FStageAxisLimits` (range, `MaxSpeedDegPerSec`, `MaxAccelDegPerSec2`), `FStageHeadLimits`, `FStageHeadState` (`Pan`, `Tilt`, `CommandedPan`, `CommandedTilt`, velocities) and `EStageHeadMotionPhase` (Settled / Travelling).
+  - **Functions:** `SanitizeLimits`, `ClampDeltaSeconds` (`MaxStepSeconds` 0.1), `MakeAtRest`, `SetCommanded`, `Snap`, `ApplyLimits`, `Step`, `GetPhase` / `IsSettled` and `GetMoveSeconds`.
+  - **Integration.** Each frame integrates the continuous time-optimal profile exactly: accelerate, cruise, brake, each segment in closed form. The motion is independent of the frame rate, arrives in the frame containing the continuous move time, lands exactly on the target with zero velocity, and never passes a target from rest.
+  - **Measured first.** The first version took one Euler step per frame with a braking speed derived from that frame's dt. It passed every fixed-frame-rate case, but the variable-frame test failed 40 checks: it passed targets whenever dt changed between frames. So it was replaced; ADR 0038 §2.1 records this.
+  - **Rules.**
+    - Commands are clamped to the range (absolute angles: a 540° pan turns the full 540°, never wraps).
+    - A non-finite axis command is ignored.
+    - An axis without a motor (speed ≤ 0) snaps, so fixtures without speed data keep today's behaviour.
+    - Acceleration ≤ 0 means unlimited acceleration.
+    - The range ends are hard stops.
+    - A command inside a fast head's braking distance is passed and returned to, as a real motor must.
+- **`UStageFixtureMotionSubsystem` (new, `UTickableWorldSubsystem`, Game and PIE).**
+  - **Registry.** Heads are keyed by their owner actor (`TObjectKey`, with a weak owner). The API is `RegisterHead`, `UnregisterHead` (idempotent), `CommandHead`, `SnapHead`, `SetHeadLimits`, `FindHead`, `IsHeadTravelling` and the counts.
+  - **Refusals.** A non-finite pose and more than `MaxHeads` (4096) heads are refused with a log line naming the owner.
+  - **Ticking.** The tick type is `Never` while nothing travels and `Always` while a head does, switched only on transitions (`SetTickableTickType`, change-tracked). At rest the subsystem is not in the engine's tick list at all, so there is no per-frame `IsTickable` query either.
+  - **Each tick** steps only the travelling heads, drops heads whose owner was destroyed, leaves the tick list when the last head settles, and broadcasts `OnHeadsMoved` once with the moved heads. That broadcast is L2's seam to the pivots; listeners may re-enter.
+  - **Teardown.** `Deinitialize` clears the delegate, registry and travelling list.
+  - Nothing registers yet, so the 500-fixture idle and still baselines (#141) are untouched by construction: the subsystem's tick type stays `Never`.
+- **Code style.** The new `.cpp` files (implementation and tests) have no comments, not even the copyright line; every explanation is in the headers.
+
+**Files changed**
+- New:
+  - `Source/ModularSceneBuilder/Public/Show/StageHeadMotion.h`
+  - `Source/ModularSceneBuilder/Private/Show/StageHeadMotion.cpp`
+  - `Source/ModularSceneBuilder/Public/Subsystems/StageFixtureMotionSubsystem.h`
+  - `Source/ModularSceneBuilder/Private/Subsystems/StageFixtureMotionSubsystem.cpp`
+  - `Source/ModularSceneBuilder/Private/Show/Tests/StageHeadMotionTests.cpp`
+  - `Source/ModularSceneBuilder/Private/Show/Tests/StageFixtureMotionSubsystemTests.cpp`
+- `Docs/ADR/0038-head-motion-and-lighting-ai.md`: status; §2.1 integration finding; §2.2 subsystem contract and ticking (L1); §8 table (L1 includes the subsystem, L2 wires the fixtures).
+- `tasks/todo.md`: Phase 69 L1 ticked, L2 next.
+- `STATE.md`: this entry.
+- No Blueprint, asset, map or config change; the fixture actor is unchanged.
+
+**Verification** (Claude, 2026-12-03)
+- **New tests:**
+  - `StageCraft.Show.HeadMotion`:
+    - sanitizing, the dt clamp, rest poses, no-motor snap and move-time formulas;
+    - 5 frame rates × 5 distances (0.5–540°): arrival within one frame of the continuous time, exact landing, no overshoot, no reversal, speed and acceleration limits, in range;
+    - 20 random moves at random frame times (1/240–1/20 s): no overshoot, limits held;
+    - reversal brakes, a command inside the braking distance, range clamp and end stop, the 540° turn;
+    - 5 s spike = one 0.1 s step, non-finite commands, unlimited acceleration, new limits, snap, independent axes, bitwise determinism.
+  - `StageCraft.Show.MotionSubsystem`: idle out of the tick list (fresh, at rest, same command, no-motor snap); wake on travel, one broadcast per tick naming only the movers, sleep on settle, no broadcast when idle; snap mid-travel; unregister (idempotent); unknown owners; new limits; re-register; destroyed owner dropped; re-entrant listener; the 4096 bound; teardown.
+  - Both pass.
+- **Mutations** (each rebuilt and run, sources restored byte for byte afterwards):
+
+  | Mutation | Caught by |
+  |---|---|
+  | dt clamp removed | HeadMotion: dt and spike checks |
+  | end stop removed | HeadMotion: "end stop: never past the end" |
+  | subsystem always in the tick list | MotionSubsystem: three idle checks |
+
+- **Full suite 338/338.**
+  - 335 passed as configured.
+  - `Cloud.Marketplace`, `Cloud.SignIn` and `Support.Submit` failed only because Gevor's per-user `%LOCALAPPDATA%\Unreal Engine\Engine\Config\UserGame.ini` sets `BaseUrl="http://127.0.0.1:8088"` (#134). They expect the shipped empty address. With `-ini:Game:[/Script/ModularSceneBuilder.StageCloudSubsystem]:BaseUrl=` all 9 `StageCraft.Cloud` / `StageCraft.Support` tests pass.
+- **Builds:**
+  - Editor Development (`-NoHotReloadFromIDE`, Gevor's Kmidden editor open): 0 warnings.
+  - `StageCraft3D` Win64 Shipping: Succeeded, 0 warnings.
+- `GameUserSettings.ini` is unchanged after the suite.
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **L2 next** (ADR 0038 §8):
+  - fixtures register, command on pan/tilt changes and snap on load, undo and duplicate;
+  - pivots, throw and the moving-caster limit read the physical angles through `OnHeadsMoved`;
+  - fixture data speeds, GDTF (spec-checked) and MSpeed;
+  - Motion inspector rows;
+  - the bench A/B against #141.
+- **Cloud tests and the per-user address.** Since #134 these three tests fail on any machine with a local staging address in `UserGame.ini`. They should force the offline state themselves (e.g. `SetBaseUrlForTesting(TEXT(""))`, which exists) rather than depend on the machine's config. Not changed here (outside L1).
