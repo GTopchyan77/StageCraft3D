@@ -12899,10 +12899,81 @@ All times in ms.
 - **Builds:** Editor Development and `StageCraft3D` Win64 Shipping both succeeded with 0 warnings.
 - **Not checked by eye:** a slow sweep in a `-game` run, and the inspector's Motion section. No current fixture asset has the flag; GDTF imports with `PositionMSpeed` do.
 
-**Commit:** the Phase 69 L2b commit (hash recorded in the next STATE entry).
+**Commit:** `959fd3f`.
 
 **Known issues / follow-ups**
 - **The GPU device removal in the full offscreen run is new to this session.** STATE has no earlier mention. Gevor's Kmidden editor (about 2 GB) was open on the same GPU, and the groups pass when run separately. Whether L2b is involved is not known. Next step: run the full suite with Kmidden closed; if it repeats, bisect with `git stash`.
 - **GDTF direction.** The spec gives no direction for `PositionMSpeed`. Check a real fixture's GDTF from GDTF Share for the direction its PhysicalFrom/To use.
 - **Content.** Gevor can set `bHasMovementSpeed` on fixture assets whose real modes have an MSpeed channel. If their default DMX layout is then regenerated, it gains a channel after tilt and later channels move up one.
 - **Next:** L6a, the pure role assigner (ADR 0038 §9 Q5 order).
+
+## #147 — Phase 69 L6a: the pure lighting role assigner (2026-12-04)
+
+**What & why**
+- **Request.** Gevor (2026-12-04): "commit it when shipping finishes, then start L6a". L2b was committed as `959fd3f` (#146). L6a is the first step of the order settled in ADR 0038 §9 Q5 (L2b → L6a → L9–L13). Both the moods (L6) and the show generator's arranger (§13, L11) need to know what each fixture is for, so the role assigner comes first and is shared.
+- **New `StageLightingRoles`** (`Public/Show/StageLightingRoles.h`): pure, no UObject, any thread.
+  - **Roles:** `EStageLightingRole` is Key, Fill, Back, Wash or Accent. `EStageKeySide` is StageLeft (+Y, the default) or StageRight. Both are UENUMs, so mood assets can key their values by role.
+  - **Input:** `FStageRoleFixture` (ID, kind, location) and `FStageRoleContext` (target, key side). Each `FStageRoleAssignment` carries its azimuth and elevation for display and tests.
+  - **`GetStageTarget(PerformanceArea)`:** `StageRigFocus::FocusHeight` above the deck box's centre, or `(0, 0, FocusHeight)` when there is no deck.
+  - **Rules, in order:**
+    1. Effect kinds (Strobe, Laser, Blinder, PixelBar) are Accent.
+    2. A non-finite location is Wash.
+    3. At least 65° above the target is Wash (top light).
+    4. More than 110° round from straight downstage is Back.
+    5. Soft kinds (wash heads, pars, fresnels) at the front and sides are Wash.
+    6. Hard kinds (spot, beam and hybrid heads, profiles) are Key on the key side, where ±15° of straight downstage counts as the key side, and Fill on the other side.
+  - **Determinism (Rules §54):**
+    - Sorted by fixture ID, so the result does not depend on the input order.
+    - IDs below 1 are dropped.
+    - Of entries sharing an ID, the first by location is kept.
+    - A non-finite target counts as the empty stage's.
+- Nothing calls it yet. L6 (moods) and L11 (arranger) will.
+- **Code style:** no comments in the `.cpp`; the rules and contract are documented in the header.
+
+**Files changed**
+- New `Source/ModularSceneBuilder/Public/Show/StageLightingRoles.h`, `Private/Show/StageLightingRoles.cpp`.
+- New test `Source/ModularSceneBuilder/Private/Show/Tests/StageLightingRolesTests.cpp` (`StageCraft.Show.LightingRoles`).
+- `Docs/ADR/0038-head-motion-and-lighting-ai.md`: status line, and the role assigner as built under §4.
+- `tasks/todo.md`: L6a ticked.
+- `STATE.md`: this entry; #146's commit line now records `959fd3f`.
+
+**Verification** (Claude, 2026-12-04)
+- **`Show.LightingRoles`:**
+  - **An 18-fixture rig with known roles:**
+    - front spots and profiles give key, fill and the centre band;
+    - front wash and par give Wash;
+    - back spot and wash give Back;
+    - an overhead beam gives Wash;
+    - strobe, blinder, laser and pixel bar give Accent;
+    - side hybrids give Key and Fill;
+    - a side fresnel gives Wash;
+    - non-finite positions give Wash, or Accent for a strobe.
+  - **Exact values:** the azimuth and elevation of two fixtures.
+  - **Stage right** swaps key and fill. The centre band keys on either side. Other roles do not change.
+  - **Boundaries:**
+    - azimuth: 109° is front, 111° and −111° are Back;
+    - elevation: 64° is not overhead, 66° is;
+    - overhead wins over back, and back wins over soft;
+    - −14° is in the centre band, −16° is not;
+    - a floor uplight is still front light, and straight above the target is overhead.
+  - **Order independence:** reversed and shuffled rigs give identical results.
+  - **IDs:** duplicate IDs resolve the same way in both orders; IDs 0 and −3 are dropped; an empty rig gives no roles.
+  - **Targets:** `GetStageTarget` with and without a deck; a non-finite target equals the empty stage's.
+- **Mutations:** both were caught, and the source was restored.
+  - Removing the centre band.
+  - Removing the ordering sort: the reversed, shuffled and duplicate checks failed.
+  - The first test run after restoring still had the mutant binary, because the copied file kept its old timestamp. The file was touched, rebuilt and re-run.
+- **`StageCraft.Show`:** 37 of 37 pass (offscreen renderer).
+- **Builds:** Editor Development and `StageCraft3D` Win64 Shipping both succeeded with 0 warnings.
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- **The thresholds are first choices** (110°, 65°, 15°), taken from common rig practice. Moods (L6) and the arranger (L11) may tune them once there are screenshots of real rigs.
+- **Next is L9 (song time):**
+  - cue identity and origin;
+  - the `Timecode` trigger;
+  - the follower on the File transport;
+  - the timeline data;
+  - scene format 15.
+- The open items from #146 still apply: the GPU device removal in full offscreen runs, the `PositionMSpeed` direction, and the cloud BaseUrl tests.

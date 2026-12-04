@@ -990,7 +990,7 @@ Gevor's choices: automation tests on a harness game instance (not AFunctionalTes
 - [ ] L4: Lighting AI mix layer (below programmer), per-attribute takeover, release blend, weight, External refusal, recording without the AI, Bake AI
 - [ ] L5: Track (stage item or point, SolvePanTilt, event-driven re-aim, target destroyed releases)
 - [ ] L6: Moods (UStageLightingMood assets, deterministic role assigner), sweep and audio through the effects engine
-  - [ ] L6a: pure role assigner (StageLightingRoles), can go first: L11 needs it
+  - [x] L6a: pure role assigner StageLightingRoles (Accent, overhead Wash, Back > 110 deg, soft Wash, Key/Fill by key side with a 15 deg centre band; sorted by ID, order-independent); test Show.LightingRoles (STATE.md #147)
 - [ ] L7: remote actions (OSC/MIDI, Pro remote), Lighting AI panel, scene format bump
 - [ ] L8: Shipping gate (PrepareEpicPlaytest.ps1)
 

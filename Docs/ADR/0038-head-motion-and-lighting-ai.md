@@ -1,6 +1,6 @@
 # ADR 0038: Physical head motion, the Lighting AI layer and the AI show generator
 
-- **Status:** accepted (Gevor, 2026-12-03, STATE.md #141). The four open questions were settled the way this ADR recommends (§9). The phases are L0–L8 (§8). L0 (this ADR and the baseline, §7) is done (STATE.md #141); L1 (the model and the subsystem, §2.1–§2.2) is done (STATE.md #142); L2 (fixtures, data, GDTF) is done (STATE.md #143), with MSpeed and the Motion inspector rows split off as L2b; L2b (MSpeed and the Motion rows, §2.3) is done (STATE.md #146). The order is L2b → L6a → L9–L13 → L3–L7 (§9 Q5), so L6a is next.
+- **Status:** accepted (Gevor, 2026-12-03, STATE.md #141). The four open questions were settled the way this ADR recommends (§9). The phases are L0–L8 (§8). L0 (this ADR and the baseline, §7) is done (STATE.md #141); L1 (the model and the subsystem, §2.1–§2.2) is done (STATE.md #142); L2 (fixtures, data, GDTF) is done (STATE.md #143), with MSpeed and the Motion inspector rows split off as L2b; L2b (MSpeed and the Motion rows, §2.3) is done (STATE.md #146). The order is L2b → L6a → L9–L13 → L3–L7 (§9 Q5); L6a (the role assigner) is done (STATE.md #147), so L9 is next.
 - **Amendment accepted (Gevor, 2026-12-04, STATE.md #145):** §13, the AI show generator. It writes ordinary, editable cues on song time, with locks and partial regeneration. Phases L9–L15 (§8). Gevor took the recommendation on each of Q5–Q9 (§9), so the order is L2b → L6a → L9–L13 → L3–L7.
 - **Related:**
   - ADR 0025 (output mix: one writer, layers), ADR 0026 §6 (HTP/LTP, masters), ADR 0027 (effects in the mix, effect weight), ADR 0029 (audio-reactive effects and flash safety).
@@ -94,6 +94,15 @@ The mix (ADR 0025 §2, ADR 0027 §3) gains one layer, lowest priority first:
 - **State:** `UStageLightingDirectorSubsystem` (world, Game and PIE). It holds the active behaviours and their values per fixture ID and validates at its entry points (finite values, `StageCraft.Attribute` tags, the cue bounds of ADR 0025 §3). It writes only through requests: `AModularPlayerController` → GameMode `EvaluateLightingDirectorRequest` → subsystem. No tick of its own except while a tracked target moves.
 - **Track (L5).** The target is a stage item (a `TWeakObjectPtr`, released cleanly when destroyed) or a world point. Pan and tilt come from `StageRigFocus::SolvePanTilt`. It re-aims on the target's transform-change events, and per frame only while the target itself is moving. Optional critically damped smoothing of the target position steadies jittery targets; the head's physical motion adds the motor feel.
 - **Moods (L6).** `UStageLightingMood` primary data assets (Asset Manager scanned, cooked): Stage Wash, Dramatic Key and Dynamic Sweep to start. A pure **role assigner** gives each fixture a role (key, fill, back, wash, accent) from its kind and its position relative to the stage or the target, ordered by fixture ID so the result is deterministic (Rules §54) and testable on fixed rigs. A mood sets intensity ratios, colour temperature and aim per role.
+- **Role assigner as built (L6a, STATE.md #147).** `StageLightingRoles::Assign` (pure, `Show/StageLightingRoles.h`) gives each fixture a role, judged from its kind and its azimuth and elevation around the target. The target is the performers: `GetStageTarget`, `StageRigFocus::FocusHeight` above the performance area's centre, or a tracked point. Rules in order:
+  1. Effect kinds (Strobe, Laser, Blinder, PixelBar) are Accent.
+  2. A non-finite location is Wash.
+  3. At least 65° up is Wash (top light).
+  4. More than 110° round from the front is Back.
+  5. Soft kinds (wash heads, pars, fresnels) at the front and sides are Wash.
+  6. Hard kinds (spot, beam and hybrid heads, profiles) at the front and sides are Key on the key side (`EStageKeySide`, stage left = +Y by default, with ±15° of straight downstage counting as the key side) and Fill on the other.
+
+  The result is sorted by fixture ID and independent of input order. IDs below 1 are dropped, and duplicates are resolved by location. The roles and key side are UENUMs, so mood assets (L6) can key their ratios by role.
 - **Movement and music reuse the effects engine.** A sweep is a generated position effect (Sine or Circle with a fan), and beat or level response is the existing audio Sync or Modulate with its flash safety (ADR 0029 §7). No second motion or beat system is built.
 - **Controls (L7).**
   - New remote actions: Lighting AI on/off, mood select, AI level and track target. They go through the existing OSC and MIDI paths and the MIDI MAP editor (ADR 0035), so they need the Pro remote-control entitlement that MIDI and OSC already need.
