@@ -990,5 +990,16 @@ Gevor's choices: automation tests on a harness game instance (not AFunctionalTes
 - [ ] L4: Lighting AI mix layer (below programmer), per-attribute takeover, release blend, weight, External refusal, recording without the AI, Bake AI
 - [ ] L5: Track (stage item or point, SolvePanTilt, event-driven re-aim, target destroyed releases)
 - [ ] L6: Moods (UStageLightingMood assets, deterministic role assigner), sweep and audio through the effects engine
+  - [ ] L6a: pure role assigner (StageLightingRoles), can go first: L11 needs it
 - [ ] L7: remote actions (OSC/MIDI, Pro remote), Lighting AI panel, scene format bump
 - [ ] L8: Shipping gate (PrepareEpicPlaytest.ps1)
+
+### Phase 69 show generator (ADR 0038 §13, accepted 2026-12-04, STATE.md #145; order L2b -> L6a -> L9-L13 -> L3-L7)
+- [x] Gevor: Q5-Q9 settled as recommended (order L2b -> L6a -> L9-L13 -> L3-L7; main cue list only; free; edited cues protected by default; 4/4 first)
+- [ ] L9: song time - FStageCueOrigin on FShowCue (Id, Author, SectionId, GeneratedHash, bLocked; edit state from the hash), Timecode trigger + TimecodeSeconds, StageCueTimeline on song time, UStageShowTimelineSubsystem follower on the File transport (crossings fire in order, locate = GO TO + head snap, tick only while playing), FStageShowTimeline + FStageShowTimelineCommand, scene format 14 -> 15; follower <= 0.05 ms/frame
+- [ ] L10: offline song analysis - IStageSongAnalyzer, FStageOfflineSongAnalyzer on a worker (tempo, beat grid, downbeats, bar energy, sections + labels, confidence), manual BPM/downbeat/tap; structured test signal (BPM 0.1, beats 10 ms, bounds 1 bar), Gevor's annotated tracks >= 80 % within 2 bars; 5 min in <= 4 s, <= 1 ms game-thread
+- [ ] L11: arranger - UStageShowStyle assets (3), FStageRuleShowArranger (seeded, deterministic), rig snapshot, head-motion-aware position timing + lint (GetMoveSeconds, GetHeadLimits), flash safety, palettes/groups, apply as one undo step; arrange <= 250 ms worker, apply <= 50 ms, <= 2 MB, bench <= 19.3 ms
+- [ ] L12: locks and partial regeneration - section/cue/track locks, edited protection, StageShowMerge (pure) + report, scope sections x groups x include edited; merge test matrix, one undo step, mutations
+- [ ] L13: Show Timeline panel - UStageShowTimelinePanelBase (C++) + WBP layout, UStageTimelineCanvas (Slate paint), move/trim/split/delete/fade/curve/locks/sections, beat snap, transport, lint, generate dialog with merge report; one undo step per edit/drag, paint <= 2 ms at 1000 blocks
+- [ ] L14 (optional): OSC/MIDI timeline play/locate (Pro), assistant tool that only builds generate requests
+- [ ] L15: Shipping gate for the generator (PrepareEpicPlaytest.ps1)

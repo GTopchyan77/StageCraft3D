@@ -12764,8 +12764,70 @@ All times in ms.
 - The READY checks are listed above. `butler status` shows both channels √ on the new version.
 - **Not verified by eye:** that heads visibly sweep in the released build. Gevor should check this (PIE or the itch download) on a cue change.
 
-**Commit:** uncommitted (working tree).
+**Commit:** `a11babd` (Gevor committed it on 2026-12-04 with the message "Phase 11 Final Review, Commit & Phase 12 Execution"; that message does not describe this entry, so this line records which commit holds it).
 
 **Known issues / follow-ups**
 - Gevor: install from itch (the app or a fresh download) and check the head travel on cue changes.
+- The L2 follow-ups in #143 still apply.
+
+## #145 — Phase 69 design: AI concert / show timeline generator with editable cues, locks and partial regeneration (ADR 0038 §13, accepted) (2026-12-04)
+
+**What & why**
+- **Request.** Gevor (2026-12-04) asked to expand Phase 69 and ADR 0038 with an AI show generator. Its output must be native, editable timeline and cue data rather than an opaque live layer. It needs full manual editing, locks on sections, cues and tracks, partial regeneration, and clean undo. The phase plan is to be extended, and its fit with L1/L2 confirmed, before any implementation code.
+- **Found in code (ADR 0038 §13.1):**
+  - Cues are triggered only relatively (`EStageCueTrigger` Go/Follow/Wait).
+  - `StageCueTimeline::Build` is a read-only layout.
+  - Cues have no stable identity (they are keyed by number).
+  - Audio analysis runs only as a stream (6 s tempo window; no bars, sections or energy envelope).
+  - The File source has an exact sample position.
+  - Undo already has whole-list commands for cues, palettes and groups, and an all-or-nothing batch.
+  - The scene format is version 14.
+- **Proposed design (ADR 0038 §13):**
+  - **Ordinary show data.** The generator writes plain cues, palettes, groups and cue effects. Playback needs no generator data. The "Show Timeline" is the cue list on song time, not a second timeline.
+  - **Song time.** A new `Timecode` trigger with `TimecodeSeconds`. `UStageShowTimelineSubsystem` follows the File transport: crossings fire cues in order, and a locate does a GO TO and snaps the heads. It ticks only while playing.
+  - **Cue identity.** `FStageCueOrigin` on `FShowCue` holds an Id, author, section, generated hash and lock. "Edited" is derived from the content hash, so no edit path has to set a flag, and undo restores the state by itself.
+  - **Timeline data and merge.** `FStageShowTimeline` holds the song fingerprint, beat grid, sections, tracks (fixture groups) and the brief. `StageShowMerge` is pure. It never touches manual cues; it protects locked sections and cues and, by default, edited cues; it carries locked tracks' content over; it keeps Ids stable; and it reports what it did.
+  - **Pipeline.** `IStageSongAnalyzer` and `FStageOfflineSongAnalyzer` (whole-song tempo, downbeats, bar energy, sections, heuristic labels with a confidence); templates when there is no song; `IStageShowArranger` and `FStageRuleShowArranger` (seeded and deterministic, recipes from `UStageShowStyle`, palette references and tracked changes, flash safety by construction). Applying is one `FStageBatchCommand` undo step. Jobs run on a worker and carry a generation number.
+  - **Requests and authority.** The controller gets `RequestAnalyzeSong`, `RequestGenerateShow` and `RequestEditShowTimeline`; the GameMode gets `EvaluateShowTimelineRequest`. `UShowControlSubsystem` stays the only writer.
+  - **UI.** `UStageShowTimelinePanelBase` is the C++ base with a Widget Blueprint layout; `UStageTimelineCanvas` is a Slate-painted canvas.
+  - **Fit with L1/L2 (§13.9):**
+    - The generator writes commanded values only.
+    - Position timing and the "unreachable hit" lint use `StageHeadMotion::GetMoveSeconds` with `GetHeadLimits`.
+    - A locate in song time snaps the heads. This amends the §2.2 rule.
+    - L1 and L2 are committed and are not touched. The referenced APIs were checked: `SnapHead`, `GoToCue`, `SetCues`, `ReplaceCues`.
+  - **Budgets (§13.10):**
+
+    | What | Budget |
+    |---|---|
+    | Timecode follower | ≤ 0.05 ms a frame |
+    | Song analysis | 5 min in ≤ 4 s on a worker |
+    | Arrangement | ≤ 250 ms |
+    | Apply | ≤ 50 ms |
+    | Saved cue data | ≤ 2 MB |
+    | Generated show on the bench | ≤ 19.3 ms |
+    | Timeline paint | ≤ 2 ms with 1,000 blocks |
+  - **Rejected:** a live-only generated show; a second timeline with its own player; Sequencer as the timeline; an edited flag set by each edit path; an ML or LLM model choosing cues.
+- **Phases.** L9 song time, L10 analysis, L11 arranger, L12 locks and partial regeneration, L13 panel, L14 optional remote and assistant, L15 Shipping gate. L6 is split so that L6a, the pure role assigner, can come first, because L11 needs it.
+- **Questions settled (Gevor, 2026-12-04: "Go with your recommendations for Q5–Q9, commit, start L2b"):**
+  - Q5, order: L2b → L6a → L9–L13 → L3–L7.
+  - Q6: the main cue list only, at first.
+  - Q7: free.
+  - Q8: edited cues are protected by default.
+  - Q9: 4/4 first.
+- **Not done:** no code. The Obsidian vault (`S:\OBSIDIAN VAULTS\...`) was not reachable from this session, so no spec was written there; the ADR is the spec.
+
+**Files changed**
+- `Docs/ADR/0038-head-motion-and-lighting-ai.md`: title, proposed-amendment status line, §3 note on live layer vs. generated show, §8 L6a and the L9–L15 table, §9 Q5–Q9, §10–§12 additions, new §13.
+- `tasks/todo.md`: L6a, and the "Phase 69 show generator" block (L9–L15, plus the Q5–Q9 decision item).
+- `STATE.md`: this entry; #144's commit line now records `a11babd`.
+- No code, Blueprint, asset, map or config change.
+
+**Verification** (Claude, 2026-12-04)
+- Documentation only, nothing to build or test. Every type and function the design reuses was checked to exist in the headers: `FShowCue`, `FStageCueTiming`, `EStageCueTrigger`, `StageCueTimeline::Build`, `FStageCueListCommand`, `FStagePalettesCommand`, `FStageFixtureGroupsCommand`, `FStageBatchCommand`, `UShowControlSubsystem::GoToCue`/`SetCues`/`ReplaceCues`, `UStageFixtureMotionSubsystem::SnapHead`, `StageHeadMotion::GetMoveSeconds`, `StageAudioAnalysis::FFeatureExtractor`, `FStageSceneStore::FormatVersion` = 14.
+
+**Commit:** the Phase 69 show-generator design commit (hash recorded in the next STATE entry).
+
+**Known issues / follow-ups**
+- Q5–Q9 settled as recommended; §13 is accepted. L2b is next, then L6a, then L9.
+- Song-structure labels are heuristic. L10's acceptance includes Gevor's own annotated tracks, kept locally and not committed (music rights).
 - The L2 follow-ups in #143 still apply.

@@ -1,6 +1,7 @@
-# ADR 0038: Physical head motion and the Lighting AI layer
+# ADR 0038: Physical head motion, the Lighting AI layer and the AI show generator
 
 - **Status:** accepted (Gevor, 2026-12-03, STATE.md #141). The four open questions were settled the way this ADR recommends (§9). The phases are L0–L8 (§8). L0 (this ADR and the baseline, §7) is done (STATE.md #141); L1 (the model and the subsystem, §2.1–§2.2) is done (STATE.md #142); L2 (fixtures, data, GDTF) is done (STATE.md #143), with MSpeed and the Motion inspector rows split off as L2b; L2b or L3 is next.
+- **Amendment accepted (Gevor, 2026-12-04, STATE.md #145):** §13, the AI show generator. It writes ordinary, editable cues on song time, with locks and partial regeneration. Phases L9–L15 (§8). Gevor took the recommendation on each of Q5–Q9 (§9), so the order is L2b → L6a → L9–L13 → L3–L7.
 - **Related:**
   - ADR 0025 (output mix: one writer, layers), ADR 0026 §6 (HTP/LTP, masters), ADR 0027 (effects in the mix, effect weight), ADR 0029 (audio-reactive effects and flash safety).
   - ADR 0012 §3 and STATE.md #106–#109 (fixture benchmark; the light-rebuild workaround for moving heads), ADR 0018 §4.1 (moving-caster shadow limit), ADR 0037 (MegaLights rejected).
@@ -80,6 +81,7 @@ The mix (ADR 0025 §2, ADR 0027 §3) gains one layer, lowest priority first:
 - **External DMX:** the console owns the output, so the AI holds still and is not written, and the GameMode refuses AI requests, as for effects (ADR 0027 §3).
 - **`UShowControlSubsystem` stays the only writer of the mix.** The director subsystem holds the AI's values and asks for a re-mix of the fixtures it changed. It never writes attributes itself.
 - **Recording (§9 Q3).** A cue store, a look store and a palette record take the static look without the AI layer (`GetRecordableValues`), as they leave out effects. An explicit **Bake AI** request copies the AI's current values into the programmer as one undo step, so the AI's look can be stored as a cue and played through the existing cue timing, which gives timeline control without a second timeline.
+- **Live layer vs. generated show (§13).** This layer is for live, improvised control and stays out of recordings. A pre-built show for a song is made by the show generator (§13), which writes ordinary cues straight into the cue list instead of going through this layer.
 
 ## 4. Decision: the Lighting AI's behaviours
 
@@ -147,9 +149,21 @@ Each phase ends with its tests, a STATE.md entry, and a commit only when Gevor s
 | L3 | Dimmer curve, lamp lag, haze, moving-caster limit on physical motion | Unit tests; side-by-side screenshots |
 | L4 | Lighting AI layer in `StageShowMix`; override, blend, weight | `StageCraft.Show.OutputMix` extended: partial takeover, release blend, External refusal, recording without the AI, Bake as one undo step |
 | L5 | Track | Integration test: a moving prop followed within a stated angle after settling; destroying the target releases the fixtures |
-| L6 | Moods, role assigner, sweep and audio through effects | Role-assigner tests on fixed rigs; mood screenshots |
+| L6 | Moods, role assigner, sweep and audio through effects. **L6a**, the pure role assigner (`StageLightingRoles`), can be done on its own: L11 needs it too | Role-assigner tests on fixed rigs; mood screenshots |
 | L7 | Remote actions, Lighting AI panel, scene format bump | MIDI/OSC tests (latent commands); old scenes load unchanged |
 | L8 | Shipping gate only now | `Scripts/Release/PrepareEpicPlaytest.ps1` READY |
+
+**Show generator (§13, proposed; the order against L3–L7 is Q5):**
+
+| # | Milestone | Acceptance and budget |
+|---|---|---|
+| L9 | Song time. Cue identity and origin (§13.4); the `Timecode` trigger; `StageCueTimeline` lays timecode cues out on song time; `UStageShowTimelineSubsystem` follows the File transport (play, pause, locate); `FStageShowTimeline` and its undo command; scene format 14 → 15 | Timecode cues fire in order at varying dt, none twice and none skipped; a locate gives the same look as GO TO and snaps the heads; the follower is out of the tick list at rest; version 14 files load unchanged (cues get Ids, Manual) and round-trip; an edit marks a generated cue Edited, and undoing it makes it Generated again; follower ≤ 0.05 ms a frame |
+| L10 | Offline song analysis (§13.6.1). `IStageSongAnalyzer`, `FStageOfflineSongAnalyzer` on a worker (tempo, beat grid, downbeats, energy per bar, sections and labels, confidence); manual BPM, first beat and tap tempo | A structured test signal: BPM within 0.1, beats within 10 ms, section bounds within 1 bar, the synthetic Intro, Build-up, Drop and Outro labelled correctly. Gevor's annotated tracks (kept locally): ≥ 80 % of bounds within 2 bars. A 5-minute file in ≤ 4 s on a worker, ≤ 1 ms added to any game-thread frame; cancelling or replacing a run is safe |
+| L11 | Arranger and full generation (§13.6.2–§13.6.5). Needs L6a. `UStageShowStyle` assets (three to start); `FStageRuleShowArranger`; rig snapshot; position timing aware of head motion, plus a lint; flash safety; palettes and groups; apply as one undo step | The same inputs and seed give an identical cue list; on fixed rigs every section has cues, cue times sit on the grid, intensity follows section energy, no position hit the motor cannot reach goes unflagged, strobes are within ADR 0029 §7; undo and redo restore cues, palettes, groups and timeline exactly. Arranging ≤ 250 ms on a worker (5 min, 500 fixtures); applying ≤ 50 ms on the game thread; cue data ≤ 2 MB saved; a generated show on the 500-fixture bench within the §7 moving budget (≤ 19.3 ms); screenshots of a generated drop |
+| L12 | Locks and partial regeneration (§13.5). Locks on sections, cues and tracks; protection for edited cues; `StageShowMerge`; scope (sections, groups, include edited); a report | A merge test matrix: manual cues untouched; locked sections and cues untouched; edited cues protected, or replaced when scoped in; a locked track's fixture states byte-equal before and after; Ids and manual cue numbers stable. One undo step; mutations caught |
+| L13 | Show Timeline panel (§13.8). C++ base, Widget Blueprint layout, `UStageTimelineCanvas`; move, trim, split, delete, fade, curve, locks, section edits; beat snap; transport and playhead; lint markers; generate dialog | Each edit made through the controller requests is one undo step, and a drag is one step; scripted `-game` screenshots; paint ≤ 2 ms with 1,000 visible blocks; no repaint while nothing changes |
+| L14 | Optional: OSC/MIDI timeline play and locate; an assistant tool that only builds generate requests (ADR 0030) | Remote tests (latent commands); the assistant writes nothing except through the request |
+| L15 | Shipping gate for the generator | `PrepareEpicPlaytest.ps1` READY |
 
 ## 9. Questions settled (Gevor, 2026-12-03)
 
@@ -158,6 +172,14 @@ Each phase ends with its tests, a STATE.md entry, and a commit only when Gevor s
 3. **Do cues capture the AI?** No. Recording leaves it out; an explicit Bake AI puts it in the programmer.
 4. **Tier:** free.
 
+**Settled for the show generator (Gevor, 2026-12-04, "go with your recommendations"):**
+
+5. **Order.** L2b, then L6a (the pure role assigner), then L9–L13, then L3–L7. The generator delivers authoring value on its own and needs nothing from L3–L5.
+6. **Which cue list.** The main cue list only, at first. Generating into one of the ten playbacks (at most 999 cues each) can come later.
+7. **Tier.** Free, matching Q4. Remote control of the timeline (L14) stays Pro.
+8. **Edited generated cues.** Regeneration protects them by default, and only an explicit "include edited" replaces them (still one undo step).
+9. **Metre.** 4/4 only at first, with the BPM and first downbeat overridable by hand. Other metres and tempo maps come later.
+
 ## 10. Alternatives rejected
 
 - **Lag in the mix** (§2): it corrupts DMX output, recording and relative effects.
@@ -165,14 +187,193 @@ Each phase ends with its tests, a STATE.md entry, and a commit only when Gevor s
 - **The AI above the programmer:** a person at the desk could not take a fixture from the AI.
 - **The AI writing attributes directly:** it would be a second writer of the mix (ADR 0025 §2).
 - **A separate AI motion or beat engine:** the effects engine and audio analysis already do this, measured and flash-safe.
+- **Show generator (§13):**
+  - **A generated show kept only in the live AI layer.** Not editable, not recordable, and not playable by a console.
+  - **A second timeline model with its own player.** Tracking, GO TO, DMX output, recording, MIDI/OSC and undo would all need duplicates, and the mix would get a second writer.
+  - **Unreal Sequencer or Level Sequences as the timeline.** They are built for the editor, cannot be edited by users in a packaged game, write properties directly past the mix, and sit outside the history.
+  - **An "edited" flag set by each edit path.** Every present and future path (programmer update, inspector, assistant, MIDI) would have to remember to set it. A content hash (§13.4) cannot be forgotten, and undo clears it by itself.
+  - **An ML or LLM model choosing cues.** Not deterministic, needs a network and costs money per use. A future analyzer can still be plugged in behind `IStageSongAnalyzer`.
 
 ## 11. Consequences
 
 - Snap cues and fast DMX now take real travel time on screen. That is the point, but it costs the per-frame pivot work for the length of each move. Measured in L2 against §7.
 - Show files, DMX output and recorded cues do not change because of head motion.
 - One more mix layer. Fixtures the AI does not drive keep today's main-only fast path (`IsMainOnlyMix`); the cost is measured in L4.
+- **Show generator (§13):**
+  - `FShowCue` grows by one small struct (§13.4), and the scene format goes to 15.
+  - The cue list can hold hundreds of generated cues. Tracking deltas and palette references keep them small (budget in L11).
+  - A locate in song time snaps the heads, which amends the §2.2 rule (§13.9).
 
 ## 12. Rollback
 
 - **Head motion:** fixture speeds of 0 restore snapping per fixture. Removing the subsystem restores `ApplyOutputs` writing the pivots from the commanded value.
 - **Lighting AI:** off by default and saved off in older files; removing the layer leaves the mix as ADR 0027 §3 had it.
+- **Show generator:** generated cues are ordinary cues, so removing the generator leaves every show playable. Without the follower, `Timecode` cues behave as Go cues (L9 implements and tests this fallback). Version 15 files still keep their timeline data for a later build.
+
+## 13. Amendment (2026-12-04, STATE.md #145): the AI show generator on an editable timeline
+
+Gevor asked (2026-12-04) for the AI to generate a concert or show timeline from a song, or from a style and a length. The output must be native, editable timeline and cue data rather than an opaque live layer. Sections, cues and fixture groups can be locked, and only what is unlocked is regenerated. Generation and manual edits share one undo history. Accepted with the §9 Q5–Q9 recommendations.
+
+### 13.1 What exists (checked in code, 2026-12-04)
+
+- **Cue list.** `FShowCue` has a number, label, In time and `FStageCueTiming` (delay, Out time, feature times, curve), plus per-fixture states. Those states hold values and palette references (`FShowCueFixtureState::PaletteRefs`), and cue effects and effect stops sit alongside them.
+  - **Triggers are relative.** `EStageCueTrigger` is `Go`, `Follow` or `Wait`. No cue is tied to a point in a song.
+  - **The timeline only displays.** `StageCueTimeline::Build` is a read-only layout of GO sequences, drawn by `UStageCuePanel`.
+  - **Cues are identified by number,** which changes when cues are renumbered.
+- **Undo.** `FStageCueListCommand` holds the whole list before and after. `FStagePalettesCommand`, `FStageFixtureGroupsCommand` and `FStageBatchCommand` (all or nothing) already exist.
+- **Audio (ADR 0029).**
+  - The File source has an exact sample position, with play, pause, seek and loop.
+  - Analysis runs as a stream: `StageAudioAnalysis::FFeatureExtractor` gives bands, onsets, a 6 s autocorrelation tempo and beat phase.
+  - Nothing analyses a whole song: no bars, no sections and no energy envelope.
+- **Undo history.** Each continuous edit becomes one step through `BeginEditTransaction` and `EndEditTransaction` on `AModularPlayerController`.
+- **Scene format:** version 14 (`FStageSceneStore::FormatVersion`).
+
+### 13.2 Decision: generated output is ordinary show data
+
+- **What the generator writes.** It produces `FShowCue`s, `FStagePalette`s, `FStageFixtureGroup`s and cue effects (`FStageEffectEntry`). These are the structures the cue panel, programmer, inspector, tracking, DMX output, MIDI/OSC and the patch sheet already use. Every generated value can therefore be edited by the tools that exist today.
+- **Playback needs no generator data.** Metadata the generator writes (sections, locks, the brief, the beat grid) is only for authoring. Deleting it leaves a cue list that plays the same.
+- **No second timeline.** The "Show Timeline" is the cue list laid out on song time; it is not another model. This keeps §3's rule.
+- **The live Lighting AI layer (§3) is a separate thing.** The generator does not use it. Both share the pure role assigner (L6a), the mood and style data, and the effects engine.
+
+### 13.3 Song time (L9)
+
+- **Trigger.** `EStageCueTrigger` gains `Timecode`, and `FStageCueTiming` gains `TimecodeSeconds` (sanitized: finite, at least 0, at most the song length plus a margin). Its delay and fades work as for any cue.
+- **Clock.** The File source's sample position. Capture sources (Input, System audio) have no position, so timecode cues do not run with them, and the panel says why.
+- **Follower.** `UStageShowTimelineSubsystem` (`UTickableWorldSubsystem`, Game and PIE) watches the transport.
+  - **Playing:** it fires, in order, each timecode cue whose time the clock has crossed since the last frame, through `UShowControlSubsystem` as a GO would.
+  - **Locate** (seek, start mid-song, loop wrap): it does a GO TO to the last timecode cue at or before the new time. Tracking (ADR 0026) gives the correct look, and the moved heads are snapped (§13.9).
+  - **Pause** holds.
+  - Its tick type is `Never` unless the File source is playing and the list has timecode cues (Rules §21), as in §2.2.
+- **Manual GO** still plays the next cue, and the follower continues at the next crossing, as a console's timecode does. A per-list "Timecode on/off" stops the follower without changing the cues.
+- **Fallback.** Without the follower, or with timecode off, a `Timecode` cue behaves as a `Go` cue.
+
+### 13.4 Cue identity and origin (L9)
+
+`FShowCue` gains `FStageCueOrigin Origin` (`SaveGame`, sanitized):
+
+- `FGuid Id`: survives renumbering, so locks and regeneration are not tied to cue numbers.
+- `EStageCueAuthor Author` (`Manual`, `Generated`) and `FGuid SectionId`.
+- `uint32 GeneratedHash`: a hash of the cue's content when it was generated (timing, fixture states, effects; not its number or label).
+- `bool bLocked`.
+
+**Edited state.** The pure function `StageCueOrigin::GetEditState` derives `Manual`, `Generated`, `Edited` (the content no longer matches its hash) or `Locked`. No edit path has to set a flag: programmer update, inspector, assistant and MIDI all count automatically. Undoing an edit makes the cue `Generated` again by itself. Version 14 files load with new Ids and `Manual`.
+
+### 13.5 Timeline data, locks and partial regeneration (L9 data, L12 behaviour)
+
+`FStageShowTimeline` (scene, `SaveGame`, owned by `UStageShowTimelineSubsystem`) holds:
+
+- **Song:** file name and size, length, and a fingerprint of the decoded audio. It is checked on load: if the song differs, the timeline is kept and a warning is shown.
+- **`FStageBeatGrid`:** BPM, first downbeat, beats per bar.
+- **`TArray<FStageShowSection>`:** Id, kind (`Intro`, `Verse`, `Chorus`, `BuildUp`, `Drop`, `Breakdown`, `Solo`, `Bridge`, `Outro`), label, start, end, energy 0..1, `bLocked`.
+- **`TArray<FStageShowTrack>`:** fixture group Id, role, `bLocked`. A track is a fixture group.
+- **`FStageShowBrief`:** style, intensity, movement, strobe allowed, colour choice, seed.
+- **Generator version.**
+
+Changes to this data go through `FStageShowTimelineCommand` (before and after).
+
+**Merge rules** (`StageShowMerge::Merge`, pure; scope is the chosen sections × groups, and "include edited"):
+
+1. Manual cues are never changed, moved or deleted.
+2. Generated cues in a locked section, locked cues, and (by default, Q8) edited cues are kept as they are.
+3. **Locked tracks.** Within a regenerated cue, the fixture states and effects of locked tracks' fixtures are copied from the old cue with the same Id. A regenerated cue whose slot no longer exists, but which held locked-track content, is kept with only that content.
+4. **Ids and numbers.**
+   - Regenerated cues keep their Id when they fill the same section slot.
+   - New generated cues get numbers in their section's band.
+   - Numbers that would collide go in between their neighbours at `StageCueRules::NumberResolution`.
+   - Manual cue numbers never change.
+5. The result comes with a report: cues kept, replaced, added and removed, and why each one was protected. The panel shows it before applying.
+
+### 13.6 Pipeline and interfaces
+
+Each stage is a separate class with one job (SOLID). The pure parts have no UObject, run on any thread, and are unit-tested.
+
+1. **Analysis (L10):** `IStageSongAnalyzer` (C++ interface), with `FStageSongAnalysis Analyze(const FStageSongPcm&, FStageAnalysisProgress&)`.
+   - The default `FStageOfflineSongAnalyzer` decodes the whole file on a worker (`FStageAudioFileDecoder`).
+   - It runs the `StageAudioAnalysis` band and onset steps over all of it, then fits across the whole song:
+     - tempo (autocorrelation over the whole onset envelope, refined as `FitBeats` does) and the beat grid;
+     - downbeats (bar phase from low-band onset strength at each beat position);
+     - per-bar features (band energies, onset density, level) and the energy envelope;
+     - section bounds: novelty on a bar-level self-similarity matrix, snapped to 4- and 8-bar phrases.
+   - **Labels are heuristics, and the user can change them:**
+     - a quiet opening is Intro, and a quiet ending is Outro;
+     - rising energy and onset density over at least 4 bars before a peak is a Build-up;
+     - the peak after a Build-up is a Drop;
+     - clusters of repeated features are Verse or Chorus;
+     - a loud, mid-band, non-repeating stretch is a Solo;
+     - a quiet stretch after a loud one is a Breakdown.
+   - **Confidence** comes with the result. When it is low, the panel asks for the BPM, tap tempo or the first downbeat.
+2. **Without a song:** `StageSongTemplates::FromBrief(Style, Duration, BPM)` builds the same `FStageSongAnalysis` from the style's section template. The rest of the pipeline is the same.
+3. **Arrangement (L11):** `IStageShowArranger`, with `FStageGeneratedShow Arrange(const FStageArrangeInput&)`. The input is the sections, grid and energy, the brief, an `FStageRigSnapshot` and the scope.
+   - **The rig snapshot** is gathered on the game thread: fixture IDs, kinds, attribute ranges, positions, head limits from `ULightingFixtureData::GetHeadLimits`, groups, and roles from the L6a role assigner.
+   - **Determinism.** The default `FStageRuleShowArranger` is deterministic (Rules §54): it uses a seeded `FRandomStream`, and iteration is ordered by section and fixture ID.
+   - **Recipes.** `UStageShowStyle` primary data assets (Asset Manager scanned, cooked, validated) give a recipe per section kind:
+     - cues per bar;
+     - palette strategy;
+     - intensity ratio per role;
+     - movement: a Sine or Circle position effect with a fan, its rate in beats;
+     - beat response: the audio Sync or Modulate of ADR 0029;
+     - strobe policy, within the ADR 0029 §7 limits by construction;
+     - transition fade in beats, and its curve.
+   - **Output** uses palette references and tracked changes only, so a palette edit recolours the whole show and the data stays small.
+4. **Merge (L12):** §13.5.
+5. **Apply.** One history step, an `FStageBatchCommand` holding `FStageCueListCommand`, `FStagePalettesCommand`, `FStageFixtureGroupsCommand` and `FStageShowTimelineCommand`, labelled "Generate Show" or "Regenerate Drop 2". Running an analysis is not a history step; putting its sections into the timeline is part of the generate step.
+6. **Threading.**
+   - The snapshot is taken on the game thread.
+   - Analysis and arrangement run on a worker (`UE::Tasks`), cancellable.
+   - Results carry a generation number, so a stale one is ignored (the ADR 0029 source pattern).
+   - Applying runs on the game thread.
+   - One job at a time.
+
+### 13.7 Authority and edits
+
+- **Requests.** `AModularPlayerController` gains `RequestAnalyzeSong`, `RequestGenerateShow(const FStageShowGenerateRequest&)` and `RequestEditShowTimeline(const FStageTimelineEdit&)`. The edits are move, trim, split, delete, set fade, set curve, set lock, and edit section.
+- **Rules.** `AStageCraftGameModeBase::EvaluateShowTimelineRequest` (a BlueprintNativeEvent) refuses invalid scope, a generation already running, and missing subsystems. Anything it does not recognise is refused.
+- **One writer.** `UShowControlSubsystem` stays the only writer of the cue list, palettes and groups. The timeline subsystem calls its validated whole-list setters and never edits cue arrays itself.
+- **Manual edits are cue edits:**
+  - moving a block changes `TimecodeSeconds`, snapped to beat or bar;
+  - trimming changes the In time or delay;
+  - splitting duplicates a cue at time t with a new Id;
+  - deleting removes it;
+  - fade and curve edits change the timing.
+- **History.** Each edit is one history step. A drag is one step, through `Begin` and `EndEditTransaction`.
+- **Fixture overrides** (pan, tilt, colour, zoom, dimmer) use the existing programmer and Update cue (Track or CueOnly), unchanged. The hash then marks the cue Edited (§13.4).
+
+### 13.8 UI (L13)
+
+- **`UStageShowTimelinePanelBase`** is the C++ `UUserWidget` base. It reads the timeline and cue list, binds to their change delegates (push, never poll) and calls only the controller requests. Its layout, toolbar and style are in a Widget Blueprint.
+- **`UStageTimelineCanvas`** is a C++ `UWidget` over a Slate `SStageTimelineCanvas`. It draws, in one paint:
+  - the bar and beat ruler;
+  - an energy and waveform lane;
+  - the section lane;
+  - the cue lane;
+  - a lane per fixture group;
+  - lock and edited markers, lint markers and the playhead.
+
+  It also does hit testing for drag, trim and split. It repaints only when the data changes or the playhead moves.
+- **Selected block:** its details reuse the cue detail rows of `UStageCuePanel` through a shared builder, not a copy.
+- **Generate dialog:** style, intensity, movement, seed, scope (sections, groups) and "include edited", with the merge report before applying.
+
+### 13.9 How this lines up with L1/L2
+
+- **Commanded vs. physical (§2).** The generator writes commanded values only, as cues. DMX output is unchanged, and the motion subsystem shows the real travel.
+- **Position timing uses the L1/L2 model.** `StageHeadMotion::GetMoveSeconds` with each fixture's `GetHeadLimits` gives the time a move needs.
+  - A move that must land on a hit starts early: in the previous cue if the fixture is dark there, otherwise as a pre-cue.
+  - A hit the motor cannot reach is a lint marker on the timeline.
+  - There is no second motion estimate.
+- **A locate snaps.** A jump in song time is like loading a scene, not a live move. After the GO TO, the follower snaps the affected heads through the existing snap API of `UStageFixtureMotionSubsystem`. This amends the §2.2 rule to "applying item data, or a locate in song time, snaps; every other attribute write travels". Normal timecode playback travels.
+- **L2b.** When a fixture has the channel, `MSpeed` lets the arranger slow a sweep.
+- **Nothing in progress is touched.** L1 and L2 are committed (`09f212d`, `1b87f6c`). L9–L13 use only the public head-motion API.
+
+### 13.10 Performance budgets
+
+These are measured in each phase, in the same session and under the same conditions as §7.
+
+| What | Budget |
+|---|---|
+| Timecode follower | ≤ 0.05 ms a frame while playing; not in the tick list at rest |
+| Song analysis | 5-minute 44.1 kHz stereo file in ≤ 4 s on a worker; ≤ 1 ms added to any game-thread frame |
+| Arrangement | ≤ 250 ms on a worker (5 min, 500 fixtures, about 300 cues) |
+| Apply | ≤ 50 ms on the game thread, once, at a user action |
+| Saved cue data | ≤ 2 MB for the show above |
+| Playback | the 500-fixture bench running a generated show within the §7 moving budget (≤ 19.3 ms) |
+| Timeline paint | ≤ 2 ms with 1,000 visible blocks; no repaint at rest |
