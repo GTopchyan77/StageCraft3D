@@ -714,6 +714,10 @@ ALightingFixtureActor::EFixtureOutputs ALightingFixtureActor::GetDrivenOutputs(c
 	{
 		return EFixtureOutputs::Pivots;
 	}
+	if (Attribute == StageCraftTags::Attribute_MovementSpeed)
+	{
+		return EFixtureOutputs::Motor;
+	}
 	// The shutter drives the output through the strobe clock (bStrobeOpen), applied with the dimmer level.
 	if (Attribute == StageCraftTags::Attribute_Dimmer || Attribute == StageCraftTags::Attribute_Shutter)
 	{
@@ -759,6 +763,14 @@ void ALightingFixtureActor::ApplyOutputs(EFixtureOutputs Outputs)
 	{
 		BeamLight->SetIntensity(0.f);
 		return;
+	}
+
+	if (EnumHasAnyFlags(Outputs, EFixtureOutputs::Motor) && bHeadRegistered)
+	{
+		if (UStageFixtureMotionSubsystem* Motion = GetMotion())
+		{
+			Motion->SetHeadLimits(*this, GetMotorLimits(*Fixture));
+		}
 	}
 
 	if (EnumHasAnyFlags(Outputs, EFixtureOutputs::Pivots) && Fixture->bHasPanTilt)
@@ -1234,7 +1246,7 @@ void ALightingFixtureActor::RegisterHead()
 
 	const double Pan = GetAttribute(StageCraftTags::Attribute_Pan);
 	const double Tilt = GetAttribute(StageCraftTags::Attribute_Tilt);
-	bHeadRegistered = Motion->RegisterHead(*this, Fixture->GetHeadLimits(), Pan, Tilt,
+	bHeadRegistered = Motion->RegisterHead(*this, GetMotorLimits(*Fixture), Pan, Tilt,
 		FStageHeadMovedDelegate::CreateUObject(this, &ThisClass::HandleHeadMoved));
 	if (const FStageHeadState* State = bHeadRegistered ? Motion->FindHead(*this) : nullptr)
 	{
@@ -1253,6 +1265,14 @@ void ALightingFixtureActor::UnregisterHead()
 	{
 		Motion->UnregisterHead(*this);
 	}
+}
+
+FStageHeadLimits ALightingFixtureActor::GetMotorLimits(const ULightingFixtureData& Fixture) const
+{
+	const FStageHeadLimits Limits = Fixture.GetHeadLimits();
+	return Fixture.SupportsAttribute(StageCraftTags::Attribute_MovementSpeed)
+		? StageHeadMotion::ScaleForMovementSpeed(Limits, GetAttribute(StageCraftTags::Attribute_MovementSpeed))
+		: Limits;
 }
 
 bool ALightingFixtureActor::IsHeadTravelling() const
@@ -1805,6 +1825,15 @@ void ALightingFixtureActor::GatherParameterSections(TArray<FStageParameterSectio
 					.Range(Min, Max).Display(1.0, Degrees).WithDefault(FStageParameterValue::MakeFloat(Fixture->GetAttributeDefault(Attribute)));
 			}
 		}
+
+		FStageParameterSection& Motion = OutSections.Emplace_GetRef(StageCraftTags::FeatureGroup_Motion, LOCTEXT("MotionSection", "Motion"));
+		const FText DegreesPerSecond = LOCTEXT("DegreesPerSecond", "°/s");
+		FStageParameterValue Speed;
+		ReadParameter(StageCraftTags::Param_Motion_PanSpeed, Speed);
+		Motion.Add(StageCraftTags::Param_Motion_PanSpeed, LOCTEXT("PanSpeed", "Pan Speed (max)"), Speed).Display(1.0, DegreesPerSecond).ReadOnly();
+		ReadParameter(StageCraftTags::Param_Motion_TiltSpeed, Speed);
+		Motion.Add(StageCraftTags::Param_Motion_TiltSpeed, LOCTEXT("TiltSpeed", "Tilt Speed (max)"), Speed).Display(1.0, DegreesPerSecond).ReadOnly();
+		AddAttribute(Motion, StageCraftTags::Attribute_MovementSpeed, LOCTEXT("MovementSpeed", "Slow-down (MSpeed)"), 100.0, Percent, LOCTEXT("MovementSpeedShort", "MSpeed"));
 	}
 
 	const bool bHasColorRows = Fixture->AcceptsGelPreset() || Fixture->HasCellColor() || Fixture->bHasCTO || !Fixture->ColorWheel.IsEmpty();
@@ -1990,6 +2019,13 @@ bool ALightingFixtureActor::ReadParameter(const FGameplayTag& ParameterId, FStag
 		OutValue = FStageParameterValue::MakeFloat(Fixture ? ComputeConeAngles(*Fixture).FieldDegrees : 0.0);
 		return Fixture != nullptr;
 	}
+	if (StageCraftTags::IsMotorSpecParameter(ParameterId))
+	{
+		const FStageHeadLimits Limits = Fixture ? Fixture->GetHeadLimits() : FStageHeadLimits();
+		const FStageAxisLimits& Axis = ParameterId == StageCraftTags::Param_Motion_PanSpeed ? Limits.Pan : Limits.Tilt;
+		OutValue = FStageParameterValue::MakeFloat(Axis.MaxSpeedDegPerSec);
+		return Fixture && Fixture->bHasPanTilt;
+	}
 	if (StageCraftTags::IsPhotometricParameter(ParameterId))
 	{
 		const StagePhotometry::FResult Photo = ComputePhotometrics();
@@ -2076,7 +2112,7 @@ bool ALightingFixtureActor::WriteParameter(const FGameplayTag& ParameterId, cons
 		SetAttribute(ParameterId, static_cast<float>(Value.Integer));
 		return true;
 	}
-	if (StageCraftTags::IsPhotometricParameter(ParameterId) || ParameterId == StageCraftTags::Param_Fixture_Kind
+	if (StageCraftTags::IsPhotometricParameter(ParameterId) || StageCraftTags::IsMotorSpecParameter(ParameterId) || ParameterId == StageCraftTags::Param_Fixture_Kind
 		|| ParameterId == StageCraftTags::Param_Fixture_Dimensions || ParameterId == StageCraftTags::Param_Fixture_Flux)
 	{
 		// Derived or catalog data, never written.

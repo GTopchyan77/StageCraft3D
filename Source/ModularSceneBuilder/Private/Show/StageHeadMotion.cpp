@@ -281,3 +281,15 @@ double StageHeadMotion::GetMoveSeconds(double DistanceDegrees, const FStageAxisL
 	const double FullSpeedDistance = Speed * Speed / Accel;
 	return Distance >= FullSpeedDistance ? Distance / Speed + Speed / Accel : 2.0 * FMath::Sqrt(Distance / Accel);
 }
+
+FStageHeadLimits StageHeadMotion::ScaleForMovementSpeed(const FStageHeadLimits& Limits, double MovementSpeed)
+{
+	const double Scale = FMath::Pow(SlowestSpeedScale, FMath::Clamp(StageHeadMotionPrivate::FiniteOrZero(MovementSpeed), 0.0, 1.0));
+	FStageHeadLimits Scaled = SanitizeLimits(Limits);
+	for (FStageAxisLimits* Axis : { &Scaled.Pan, &Scaled.Tilt })
+	{
+		Axis->MaxSpeedDegPerSec *= Scale;
+		Axis->MaxAccelDegPerSec2 *= Scale * Scale;
+	}
+	return Scaled;
+}

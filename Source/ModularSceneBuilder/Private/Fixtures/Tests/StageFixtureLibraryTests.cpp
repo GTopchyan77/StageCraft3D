@@ -244,7 +244,8 @@ bool FStageFixturesBuilderTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The beam leaves above the tilt pivot"), Standard->BeamOriginOffset.Z > 0.0 && Standard->TiltPivotOffset.Z > Standard->PanPivotOffset.Z);
 	TestTrue(TEXT("Engine shapes for yoke and head"), Standard->YokeMesh.ToSoftObjectPath().ToString() == TEXT("/Engine/BasicShapes/Cube.Cube")
 		&& Standard->HeadMesh.ToSoftObjectPath().ToString() == TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	TestEqual(TEXT("Basic mode: 3 channels"), Build(Spot, 1)->GetDMXFootprint(), 3);
+	TestEqual(TEXT("Basic mode: 4 channels"), Build(Spot, 1)->GetDMXFootprint(), 4);
+	TestTrue(TEXT("Basic mode has movement speed"), Build(Spot, 1)->bHasMovementSpeed && Build(Spot, 1)->SupportsAttribute(StageCraftTags::Attribute_MovementSpeed));
 
 	ULightingFixtureData* Corrected = Build(Spot, 0, EStageFixtureKind::Strobe);
 	TestTrue(TEXT("A kind correction moves the category"), Corrected->FixtureKind == EStageFixtureKind::Strobe && Corrected->CategoryTag == Category_Lighting_Strobe);

@@ -299,7 +299,9 @@ private:
 		Color = 1 << 3,
 		Temperature = 1 << 4,
 		BeamShaping = 1 << 5,
-		All = Pivots | Intensity | Cone | Color | Temperature | BeamShaping
+		/** The motor limits of the physical head (movement speed). Applied before Pivots, so a cue that changes both moves at the new speed. */
+		Motor = 1 << 6,
+		All = Pivots | Intensity | Cone | Color | Temperature | BeamShaping | Motor
 	};
 
 	/**
@@ -468,6 +470,12 @@ private:
 	/** Registers the head with the world's motion subsystem (BeginPlay, a model swap during play), at rest on the attributes. */
 	void RegisterHead();
 	void UnregisterHead();
+
+	/**
+	 * The limits the head moves under now: the model's (ULightingFixtureData::GetHeadLimits) slowed by the movement-speed
+	 * attribute (StageHeadMotion::ScaleForMovementSpeed). A fixture without the attribute moves at the model's limits.
+	 */
+	struct FStageHeadLimits GetMotorLimits(const class ULightingFixtureData& Fixture) const;
 
 	/** The motion subsystem's callback after a tick moved this head: moves the pivots, and refreshes photometrics once it settles. */
 	void HandleHeadMoved(const struct FStageHeadState& State);

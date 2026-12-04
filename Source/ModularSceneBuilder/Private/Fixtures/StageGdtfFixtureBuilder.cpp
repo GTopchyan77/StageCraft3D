@@ -300,6 +300,7 @@ namespace StageGdtfFixtureBuilder
 		Data.CellControl = Capabilities.CellControl;
 
 		Data.bHasPanTilt = Capabilities.bHasPanTilt;
+		Data.bHasMovementSpeed = Capabilities.bHasMovementSpeed;
 		Data.PanLimits = FVector2D(FMath::Min(Capabilities.PanLimits.X, Capabilities.PanLimits.Y), FMath::Max(Capabilities.PanLimits.X, Capabilities.PanLimits.Y));
 		Data.TiltLimits = FVector2D(FMath::Min(Capabilities.TiltLimits.X, Capabilities.TiltLimits.Y), FMath::Max(Capabilities.TiltLimits.X, Capabilities.TiltLimits.Y));
 		if (Capabilities.PanSpeedDegPerSec > 0.f)

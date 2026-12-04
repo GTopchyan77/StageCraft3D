@@ -200,6 +200,15 @@ namespace StageCraftTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Param_Fixture_Dimensions,	"StageCraft.Param.Fixture.Dimensions",	"Width x depth x height in cm (read-only).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Param_Fixture_Flux,			"StageCraft.Param.Fixture.Flux",		"Rated luminous flux in lumens (read-only).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Param_Photo_FieldAngle,		"StageCraft.Param.Photo.FieldAngle",	"Full field angle (10 % of peak) after zoom, frost and prism, in degrees (read-only).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Attribute_MovementSpeed,	"StageCraft.Attribute.MovementSpeed",	"Pan/tilt movement speed 0 = full motor speed .. 1 = slowest (MSpeed).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(FeatureGroup_Motion,		"StageCraft.FeatureGroup.Motion",		"Pan/tilt motor speeds and movement speed.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Param_Motion_PanSpeed,		"StageCraft.Param.Motion.PanSpeed",		"Top pan speed of the motor in degrees per second (read-only).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Param_Motion_TiltSpeed,		"StageCraft.Param.Motion.TiltSpeed",	"Top tilt speed of the motor in degrees per second (read-only).");
+
+	bool IsMotorSpecParameter(const FGameplayTag& ParameterId)
+	{
+		return ParameterId == Param_Motion_PanSpeed || ParameterId == Param_Motion_TiltSpeed;
+	}
 
 	bool IsTransformParameter(const FGameplayTag& ParameterId)
 	{

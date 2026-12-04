@@ -436,6 +436,7 @@ namespace StageGdtfMapping
 		if (Is(TEXT("Dimmer"))) { Set(Attribute_Dimmer, EKind::Normalized, EStageCellChannel::Dimmer); }
 		else if (Is(TEXT("Pan"))) { Set(Attribute_Pan, EKind::Degrees); }
 		else if (Is(TEXT("Tilt"))) { Set(Attribute_Tilt, EKind::Degrees); }
+		else if (Is(TEXT("PositionMSpeed"))) { Set(Attribute_MovementSpeed, EKind::Normalized, EStageCellChannel::Count, true); }
 		else if (Is(TEXT("Shutter1"))) { Set(Attribute_Shutter, EKind::Shutter); Mapping.ShutterRole = EStageGdtfShutterRole::OpenClosed; }
 		else if (Is(TEXT("Shutter1Strobe")) || Is(TEXT("StrobeFrequency"))) { Set(Attribute_Shutter, EKind::Shutter); Mapping.ShutterRole = EStageGdtfShutterRole::Strobe; }
 		// ColorRGB_* are GDTF 1.0's names for the same emitters.
@@ -741,6 +742,7 @@ namespace StageGdtfMapping
 
 		// Motion.
 		Caps.bHasPanTilt = Has(Attribute_Pan) || Has(Attribute_Tilt);
+		Caps.bHasMovementSpeed = Caps.bHasPanTilt && Has(Attribute_MovementSpeed);
 		if (Has(Attribute_Pan))
 		{
 			Caps.PanLimits = FVector2D(SpanOf(Attribute_Pan).Min, SpanOf(Attribute_Pan).Max);

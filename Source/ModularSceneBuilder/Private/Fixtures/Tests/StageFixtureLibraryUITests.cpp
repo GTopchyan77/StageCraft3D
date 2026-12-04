@@ -321,7 +321,7 @@ bool FStageFixtureImportFlowTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Type lists exactly the two modes"), Swappable.Num() == 2 && Swappable.Contains(Standard) && Swappable.Contains(Basic));
 	const TArray<FText> Options = TypeOptions(*Fixture);
 	TestTrue(TEXT("Options read mode and footprint"), Options.ContainsByPredicate([](const FText& Option) { return Option.ToString() == TEXT("Standard (15 ch)"); })
-		&& Options.ContainsByPredicate([](const FText& Option) { return Option.ToString() == TEXT("Basic (3 ch)"); }));
+		&& Options.ContainsByPredicate([](const FText& Option) { return Option.ToString() == TEXT("Basic (4 ch)"); }));
 	FString RowText;
 	TestTrue(TEXT("Inspector shows the manufacturer"), HasRow(*Fixture, StageCraftTags::Param_Patch_Manufacturer, RowText) && RowText == TEXT("StageCraft"));
 	TestTrue(TEXT("and the source"), HasRow(*Fixture, StageCraftTags::Param_Patch_Source, RowText) && RowText.EndsWith(TEXT("(GDTF)")));
@@ -335,7 +335,7 @@ bool FStageFixtureImportFlowTest::RunTest(const FString& Parameters)
 
 	const int32 BasicIndex = Swappable.IndexOfByKey(Basic);
 	TestTrue(TEXT("Switching to Basic by index"), IStageParameterInterface::Execute_SetParameterValue(Fixture, StageCraftTags::Param_Info_Type, FStageParameterValue::MakeEnum(BasicIndex)));
-	TestTrue(TEXT("swaps the mode in place and keeps the patch"), Fixture->GetItemData() == Basic && Fixture->GetDMXFootprint() == 3
+	TestTrue(TEXT("swaps the mode in place and keeps the patch"), Fixture->GetItemData() == Basic && Fixture->GetDMXFootprint() == 4
 		&& Fixture->GetPatch().Universe == 2 && Fixture->GetPatch().Address == 101);
 
 	FStageParameterItemCommand Step(Fixture->GetInstanceId(), Fixture->GetInstanceLabel(), FText::FromString(TEXT("Type")), StageCraftTags::Param_Info_Type,
@@ -364,7 +364,7 @@ bool FStageFixtureImportFlowTest::RunTest(const FString& Parameters)
 	}
 	ULightingFixtureData* NewBasic = NewSpot->Modes[1];
 	TestTrue(TEXT("New objects at the same paths"), NewBasic != Basic && NewSpot->Modes[0]->GetPathName() == StandardPath);
-	TestTrue(TEXT("The placed fixture moved to the new Basic"), Fixture->GetItemData() == NewBasic && Fixture->GetDMXFootprint() == 3);
+	TestTrue(TEXT("The placed fixture moved to the new Basic"), Fixture->GetItemData() == NewBasic && Fixture->GetDMXFootprint() == 4);
 	TestTrue(TEXT("and kept its patch"), Fixture->GetPatch().Universe == 2 && Fixture->GetPatch().Address == 101);
 	TestFalse(TEXT("The old modes left the catalog"), Items->GetCatalog().Contains(Basic) || Items->GetCatalog().Contains(Standard));
 	TestTrue(TEXT("The new ones are in it"), Items->GetCatalog().Contains(NewBasic));

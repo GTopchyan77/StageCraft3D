@@ -22,6 +22,7 @@ namespace StageGdtfTestFiles
         <Attribute Name="Pan" Pretty="P" PhysicalUnit="Angle"/>
         <Attribute Name="Tilt" Pretty="T" PhysicalUnit="Angle"/>
         <Attribute Name="Dimmer" Pretty="Dim"/>
+        <Attribute Name="PositionMSpeed" Pretty="Pos MSpeed"/>
       </Attributes>
     </AttributeDefinitions>
     <Wheels>
@@ -161,6 +162,7 @@ namespace StageGdtfTestFiles
           <DMXChannel Offset="1" Geometry="Yoke"><LogicalChannel Attribute="Pan"><ChannelFunction Name="Pan" Attribute="Pan" DMXFrom="0/1" Default="128/1" PhysicalFrom="-270" PhysicalTo="270"/></LogicalChannel></DMXChannel>
           <DMXChannel Offset="2" Geometry="Head"><LogicalChannel Attribute="Tilt"><ChannelFunction Name="Tilt" Attribute="Tilt" DMXFrom="0/1" Default="128/1" PhysicalFrom="-135" PhysicalTo="135"/></LogicalChannel></DMXChannel>
           <DMXChannel Offset="3" Geometry="Beam"><LogicalChannel Attribute="Dimmer"><ChannelFunction Name="Dimmer" Attribute="Dimmer" DMXFrom="0/1"/></LogicalChannel></DMXChannel>
+          <DMXChannel Offset="4" Geometry="Yoke"><LogicalChannel Attribute="PositionMSpeed"><ChannelFunction Name="MSpeed" Attribute="PositionMSpeed" DMXFrom="0/1" PhysicalFrom="0" PhysicalTo="1"/></LogicalChannel></DMXChannel>
         </DMXChannels>
       </DMXMode>
       <DMXMode Name="Broken" Geometry="Base">

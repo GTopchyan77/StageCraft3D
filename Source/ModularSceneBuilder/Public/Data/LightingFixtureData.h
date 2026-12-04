@@ -407,7 +407,7 @@ public:
 
 #if WITH_EDITOR
 	/**
-	 * Replaces DMXChannels with a typical layout for the current capabilities, in console order: 16-bit pan/tilt, dimmer,
+	 * Replaces DMXChannels with a typical layout for the current capabilities, in console order: 16-bit pan/tilt, MSpeed, dimmer,
 	 * shutter, colour (CMY + CTO), colour wheel, gobos, prism, frost, iris, zoom, blades, then one block per cell.
 	 */
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "DMX")
@@ -569,6 +569,14 @@ public:
 	/** Tilt acceleration and braking, degrees per second squared; -1, 0 and positive values as for PanAccelDegPerSec2. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Motion", meta = (EditCondition = "bHasPanTilt", ClampMin = "-1"))
 	float TiltAccelDegPerSec2 = -1.f;
+
+	/**
+	 * The fixture has a movement-speed (MSpeed) channel (Docs/ADR/0038 §2.3): it gets the StageCraft.Attribute.MovementSpeed
+	 * attribute and, in the default DMX layout, a channel after tilt. It slows the motor below the speeds above; it never makes
+	 * the head faster. Off by default, so existing fixtures keep their DMX footprint. GDTF imports set it from PositionMSpeed.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Motion", meta = (EditCondition = "bHasPanTilt"))
+	bool bHasMovementSpeed = false;
 
 	/**
 	 * The motor limits the physical head moves under (StageHeadMotion): the pan and tilt ranges, and the speeds and

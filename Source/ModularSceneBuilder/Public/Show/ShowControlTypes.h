@@ -93,7 +93,7 @@ enum class EStagePaletteKind : uint8
 	All,
 	/** The dimmer and the cell dimmers. */
 	Intensity,
-	/** Pan and tilt. */
+	/** Pan and tilt, and the movement speed (MSpeed) that goes with them. */
 	Position,
 	/** Emitters and filters, colour temperature, CTO, the colour wheel and the cell colours. */
 	Color,

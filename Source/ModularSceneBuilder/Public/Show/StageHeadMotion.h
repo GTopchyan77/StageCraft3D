@@ -133,4 +133,16 @@ namespace StageHeadMotion
 	 * a fade.
 	 */
 	MODULARSCENEBUILDER_API double GetMoveSeconds(double DistanceDegrees, const FStageAxisLimits& Limits);
+
+	/** The speed factor of the slowest movement speed (MovementSpeed 1): moves take 1 / SlowestSpeedScale = 50 times as long. */
+	inline constexpr double SlowestSpeedScale = 0.02;
+
+	/**
+	 * Limits slowed by a movement-speed attribute value (Docs/ADR/0038 §2.3): 0 keeps them, 1 is the slowest. The factor is
+	 * s = SlowestSpeedScale ^ MovementSpeed, so equal steps of the attribute slow moves by equal ratios. Speeds scale by s and
+	 * accelerations by s², which stretches every move's time by exactly 1 / s (GetMoveSeconds) without changing its shape.
+	 * MovementSpeed is clamped to 0..1, and a non-finite value counts as 0. Ranges are unchanged; an axis that snaps (speed 0) or
+	 * has unlimited acceleration (0) keeps doing so.
+	 */
+	MODULARSCENEBUILDER_API FStageHeadLimits ScaleForMovementSpeed(const FStageHeadLimits& Limits, double MovementSpeed);
 }

@@ -183,7 +183,7 @@ bool FStageAssistantKnowledgeTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("A command entry for every bindable command"), Commands, static_cast<int32>(EStageInputCommand::Count));
 	TestEqual(TEXT("A control entry for every anchor"), Controls, Anchors);
-	TestEqual(TEXT("Sixteen attribute entries"), Attributes, 16);
+	TestEqual(TEXT("Seventeen attribute entries"), Attributes, 17);
 	TestEqual(TEXT("Statistics for every entry"), Index.Documents.Num(), Index.Num());
 	TestTrue(TEXT("Entry ids find their entry"), Index.Find(TEXT("control.Playback.Blackout")) != nullptr && Index.Find(TEXT("article.tracking"), EStageAILanguage::Armenian)->Language == EStageAILanguage::Armenian);
 

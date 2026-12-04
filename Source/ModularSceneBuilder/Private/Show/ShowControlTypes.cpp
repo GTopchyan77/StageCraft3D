@@ -240,7 +240,7 @@ namespace StagePaletteRules
 		{
 			return EStagePaletteKind::Intensity;
 		}
-		if (Attribute == Attribute_Pan || Attribute == Attribute_Tilt)
+		if (Attribute == Attribute_Pan || Attribute == Attribute_Tilt || Attribute == Attribute_MovementSpeed)
 		{
 			return EStagePaletteKind::Position;
 		}

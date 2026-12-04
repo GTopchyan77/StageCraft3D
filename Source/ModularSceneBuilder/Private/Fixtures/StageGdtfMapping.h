@@ -173,6 +173,12 @@ struct FStageGdtfCapabilities
 	FVector2D PanLimits = FVector2D(-270.0, 270.0);
 	FVector2D TiltLimits = FVector2D(-135.0, 135.0);
 	/**
+	 * The fixture has a PositionMSpeed channel (GDTF 1.2 Annex A: "Movement speed of the fixture's pan/tilt"). The specification
+	 * gives the attribute no physical unit and no direction, so the import assumes the usual one, the low end of the channel's
+	 * physical span fastest (StageCraft's MovementSpeed 0), and reports the channel as approximated.
+	 */
+	bool bHasMovementSpeed = false;
+	/**
 	 * Motor limits from the Pan and Tilt functions' RealFade (seconds for the whole range) and RealAcceleration (seconds to full
 	 * speed): a move of the range D in RealFade T reaching speed V after ta gives V = D / (T - ta) and A = V / ta (ta 0: no
 	 * acceleration limit, written as 0). Speed 0 means the file does not say, and the fixture keeps its kind's default.

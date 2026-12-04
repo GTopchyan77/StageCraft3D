@@ -12825,9 +12825,84 @@ All times in ms.
 **Verification** (Claude, 2026-12-04)
 - Documentation only, nothing to build or test. Every type and function the design reuses was checked to exist in the headers: `FShowCue`, `FStageCueTiming`, `EStageCueTrigger`, `StageCueTimeline::Build`, `FStageCueListCommand`, `FStagePalettesCommand`, `FStageFixtureGroupsCommand`, `FStageBatchCommand`, `UShowControlSubsystem::GoToCue`/`SetCues`/`ReplaceCues`, `UStageFixtureMotionSubsystem::SnapHead`, `StageHeadMotion::GetMoveSeconds`, `StageAudioAnalysis::FFeatureExtractor`, `FStageSceneStore::FormatVersion` = 14.
 
-**Commit:** the Phase 69 show-generator design commit (hash recorded in the next STATE entry).
+**Commit:** `4e75eee`.
 
 **Known issues / follow-ups**
 - Q5–Q9 settled as recommended; §13 is accepted. L2b is next, then L6a, then L9.
 - Song-structure labels are heuristic. L10's acceptance includes Gevor's own annotated tracks, kept locally and not committed (music rights).
 - The L2 follow-ups in #143 still apply.
+
+## #146 — Phase 69 L2b: movement speed (MSpeed) attribute and the Motion inspector section (2026-12-04)
+
+**What & why**
+- **Request.** Gevor (2026-12-04): "Go with your recommendations for Q5–Q9, commit, start L2b". The design was committed as `4e75eee` (#145). L2b is the part of ADR 0038 §2.3 that was split off from L2 (#143): operator control of head speed, and the motor data in the inspector.
+- **Attribute.** `StageCraft.Attribute.MovementSpeed` is an ordinary attribute, so cues, the programmer, effects and DMX drive it.
+  - **Direction.** 0 (the default) is the motor's full speed and 1 the slowest. Most fixtures' MSpeed channels run this way, so DMX 0 is fast.
+  - **Scaling.** The pure `StageHeadMotion::ScaleForMovementSpeed` uses s = 0.02 ^ value. Speeds scale by s and accelerations by s², which stretches every move by exactly 1/s (up to 50×) without changing its shape. Speed-0 axes keep snapping, unlimited acceleration stays unlimited, and the value is clamped to 0..1 (non-finite counts as 0).
+  - **Palette.** It is a Position palette attribute (`StagePaletteRules::GetAttributeKind`).
+  - **Assistant.** It has an entry in the assistant's knowledge table.
+- **Data.** `ULightingFixtureData::bHasMovementSpeed` (`EditDefaultsOnly`, Motion, off by default) adds the attribute, lists it after tilt, and gives it an 8-bit channel after tilt in the default DMX layout. Existing fixtures keep their footprint.
+- **Actor.**
+  - The new `EFixtureOutputs::Motor` output is driven by `MovementSpeed`. `ApplyOutputs` gives `UStageFixtureMotionSubsystem::SetHeadLimits` the slowed limits (`GetMotorLimits`) before the `Pivots` step, so:
+    - a cue changing both moves at the new speed;
+    - a change mid-travel replans the travel under way.
+  - `RegisterHead` registers with the slowed limits.
+- **GDTF (spec-checked).** GDTF 1.2 Annex A has `PositionMSpeed` ("Movement speed of the fixture's pan/tilt"), with no PhysicalUnit and no stated direction. `MapAttribute` maps it to `MovementSpeed`, flagged approximated. The import assumes the low end of the physical span is fastest and reports the channel as approximated. `bHasMovementSpeed` is set when pan/tilt and `PositionMSpeed` are both present, and the builder copies it.
+- **Inspector.**
+  - New `StageCraft.FeatureGroup.Motion` section, with a theme colour.
+  - **Pan Speed (max)** and **Tilt Speed (max)** (`Param_Motion_PanSpeed`/`TiltSpeed`, from `GetHeadLimits`): read-only, readable through the parameter interface, and refused on write (`IsMotorSpecParameter`).
+  - **Slow-down (MSpeed)** row, short name "MSpeed", shown in %, on fixtures that have the attribute.
+- **Code style:** no comments in new `.cpp` code; explanations are in the headers.
+
+**Files changed**
+- `Source/ModularSceneBuilder/Public/Data/StageParameterTypes.h`, `Private/Data/StageParameterTypes.cpp`: tags and `IsMotorSpecParameter`.
+- `Source/ModularSceneBuilder/Public/Show/StageHeadMotion.h`, `Private/Show/StageHeadMotion.cpp`: `SlowestSpeedScale`, `ScaleForMovementSpeed`.
+- `Source/ModularSceneBuilder/Public/Data/LightingFixtureData.h`, `Private/Data/LightingFixtureData.cpp`: `bHasMovementSpeed`, support, attribute order, default layout.
+- `Source/ModularSceneBuilder/Public/Actors/LightingFixtureActor.h`, `Private/Actors/LightingFixtureActor.cpp`: `Motor` output, `GetMotorLimits`, Motion section, read and write of the speed rows.
+- `Source/ModularSceneBuilder/Public/Show/ShowControlTypes.h` (doc), `Private/Show/ShowControlTypes.cpp`: palette kind.
+- `Source/ModularSceneBuilder/Private/AI/StageKnowledgeSubsystem.cpp`: knowledge entry.
+- `Source/ModularSceneBuilder/Private/UI/StageCraftUITheme.cpp`: Motion colour.
+- `Source/ModularSceneBuilder/Private/Fixtures/StageGdtfMapping.h`, `StageGdtfMapping.cpp`, `StageGdtfFixtureBuilder.cpp`: `PositionMSpeed`.
+- Tests:
+  - new `Private/Show/Tests/StageMovementSpeedTests.cpp` (`StageCraft.Show.MovementSpeedScale`, `StageCraft.Show.FixtureMovementSpeed`);
+  - `Private/Fixtures/Tests/StageGdtfTestFiles.cpp` (the test spot's Basic mode gains a `PositionMSpeed` channel 4), `StageGdtfTests.cpp`, `StageFixtureLibraryTests.cpp`, `StageFixtureLibraryUITests.cpp` (Basic is now 4 channels);
+  - `Private/AI/Tests/StageKnowledgeTests.cpp` (17 attribute entries).
+- `Docs/ADR/0038-head-motion-and-lighting-ai.md`: status, §2.3 as built (L2b). `tasks/todo.md`: L2b ticked. `STATE.md`: this entry; #145's commit line now records `4e75eee`.
+- No Blueprint, asset, map or config change. Existing fixture assets need no change, because the flag defaults off.
+
+**Verification** (Claude, 2026-12-04)
+- **`Show.MovementSpeedScale`** (pure):
+  - 0 keeps the limits; 1 gives speed × 0.02 and acceleration × 0.0004.
+  - Ranges are kept, a snapping axis keeps snapping, and unlimited acceleration stays unlimited.
+  - At 0.5, moves of 5°, 90° and 540° take exactly 1/s as long (GetMoveSeconds).
+  - Values above 1, below 0, infinite and NaN are clamped or treated as 0.
+- **`Show.FixtureMovementSpeed`** (game world):
+  - Data: support only with the flag, listed after tilt, default 0, Position palette, default layout channel right after tilt and only with the flag.
+  - Actor:
+    - a fixture without the flag refuses the attribute;
+    - changing the speed alone does not move the head;
+    - over 30 ticks of 1/60 s, MSpeed 0, MSpeed 1 and the fixture without the flag each match the pure model exactly (1e-9);
+    - setting MSpeed 1 mid-move matches `ApplyLimits` + `Step` and keeps travelling.
+  - Inspector: the speed rows are read-only with the resolved speeds; the MSpeed row is editable and only present on fixtures that have it; the speeds read back through the parameter interface and are refused on write.
+- **`Fixtures.GdtfMapping`:** `PositionMSpeed` maps approximated; the Basic layout's channel 4 is MovementSpeed (Approximated); the capabilities have movement speed. **`Fixtures.Library`:** the built Basic mode has the flag and the attribute.
+- **Mutation:** dropping the `SetHeadLimits` call in the `Motor` output was caught (4 checks). The source was restored and rebuilt.
+- **Full suite** (341 tests, offscreen renderer):
+  - **First run:**
+    - `Assistant.Knowledge` failed because its attribute count was now 17; updated.
+    - `Fixtures.ImportFlow` failed because Basic is now 4 channels; updated.
+  - **Second run:** 289 passed. The only failures were `Cloud.Marketplace` and `Cloud.SignIn`, the known per-user BaseUrl ones (#142).
+  - **GPU crash:** in both runs the D3D12 device was removed right after `Sketch.MovingHeadHome`, at a 2 GB `CreateReservedResource` (DXGI_ERROR_DRIVER_INTERNAL_ERROR), and the run ended.
+  - **Tests that did not run:** after the crash they were run on their own, all with the offscreen renderer:
+    - the 11 groups after Sketch (47 tests): 46 passed, plus `Support.Submit`, the third known BaseUrl failure;
+    - `StageCraft.Sketch` alone: 13 of 13 passed, including `Plan`, `SceneState` and `StageArea`, which had not run.
+  - **Result:** all 341 tests ran, and every one passes except the 3 known cloud tests.
+- **Builds:** Editor Development and `StageCraft3D` Win64 Shipping both succeeded with 0 warnings.
+- **Not checked by eye:** a slow sweep in a `-game` run, and the inspector's Motion section. No current fixture asset has the flag; GDTF imports with `PositionMSpeed` do.
+
+**Commit:** the Phase 69 L2b commit (hash recorded in the next STATE entry).
+
+**Known issues / follow-ups**
+- **The GPU device removal in the full offscreen run is new to this session.** STATE has no earlier mention. Gevor's Kmidden editor (about 2 GB) was open on the same GPU, and the groups pass when run separately. Whether L2b is involved is not known. Next step: run the full suite with Kmidden closed; if it repeats, bisect with `git stash`.
+- **GDTF direction.** The spec gives no direction for `PositionMSpeed`. Check a real fixture's GDTF from GDTF Share for the direction its PhysicalFrom/To use.
+- **Content.** Gevor can set `bHasMovementSpeed` on fixture assets whose real modes have an MSpeed channel. If their default DMX layout is then regenerated, it gains a channel after tilt and later channels move up one.
+- **Next:** L6a, the pure role assigner (ADR 0038 §9 Q5 order).

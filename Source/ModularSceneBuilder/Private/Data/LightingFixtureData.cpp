@@ -89,6 +89,10 @@ namespace
 		{
 			AddChannel(StageCraftTags::Attribute_Pan, true);
 			AddChannel(StageCraftTags::Attribute_Tilt, true);
+			if (Data.bHasMovementSpeed)
+			{
+				AddChannel(StageCraftTags::Attribute_MovementSpeed, false);
+			}
 		}
 		AddChannel(StageCraftTags::Attribute_Dimmer, true);
 		if (Data.bHasShutter)
@@ -272,6 +276,10 @@ bool ULightingFixtureData::SupportsAttribute(FGameplayTag Attribute) const
 	if (Attribute == StageCraftTags::Attribute_Pan || Attribute == StageCraftTags::Attribute_Tilt)
 	{
 		return bHasPanTilt;
+	}
+	if (Attribute == StageCraftTags::Attribute_MovementSpeed)
+	{
+		return bHasPanTilt && bHasMovementSpeed;
 	}
 	if (Attribute == StageCraftTags::Attribute_Zoom)
 	{
@@ -638,6 +646,7 @@ TArray<FGameplayTag> ULightingFixtureData::GetSupportedAttributes() const
 		StageCraftTags::Attribute_Shutter,
 		StageCraftTags::Attribute_Pan,
 		StageCraftTags::Attribute_Tilt,
+		StageCraftTags::Attribute_MovementSpeed,
 		StageCraftTags::Attribute_ColorR,
 		StageCraftTags::Attribute_ColorG,
 		StageCraftTags::Attribute_ColorB,

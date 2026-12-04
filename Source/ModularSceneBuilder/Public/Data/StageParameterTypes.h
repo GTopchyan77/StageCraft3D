@@ -320,8 +320,23 @@ namespace StageCraftTags
 	MODULARSCENEBUILDER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Param_Fixture_Flux);
 	MODULARSCENEBUILDER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Param_Photo_FieldAngle);
 
+	/**
+	 * Movement speed of pan and tilt (GDTF PositionMSpeed; Docs/ADR/0038 §2.3), an ordinary attribute 0..1 that cues, the programmer
+	 * and DMX drive. 0 (the default) is the motor's full speed and 1 the slowest (StageHeadMotion::ScaleForMovementSpeed), the
+	 * direction most fixtures' MSpeed channels use, so DMX 0 is fast. Only fixtures with bHasMovementSpeed have it.
+	 */
+	MODULARSCENEBUILDER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Attribute_MovementSpeed);
+	/** Inspector section of a moving head's motor: its speeds (read-only) and its movement-speed attribute. */
+	MODULARSCENEBUILDER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(FeatureGroup_Motion);
+	/** The motor's top pan and tilt speeds in degrees per second, as GetHeadLimits resolves them (read-only catalog data). */
+	MODULARSCENEBUILDER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Param_Motion_PanSpeed);
+	MODULARSCENEBUILDER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Param_Motion_TiltSpeed);
+
 	/** Read-only beam results derived from the fixture's attributes and position (StagePhotometry). */
 	MODULARSCENEBUILDER_API bool IsPhotometricParameter(const FGameplayTag& ParameterId);
+
+	/** Read-only motor speeds (Param_Motion_PanSpeed, Param_Motion_TiltSpeed): catalog data, never written. */
+	MODULARSCENEBUILDER_API bool IsMotorSpecParameter(const FGameplayTag& ParameterId);
 
 	/**
 	 * A fixture's look: its attributes (StageCraft.Attribute.*, composite colour rows included) and the gel and all-cells rows that

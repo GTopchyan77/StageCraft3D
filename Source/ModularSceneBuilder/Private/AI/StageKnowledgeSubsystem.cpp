@@ -35,6 +35,7 @@ namespace StageKnowledgeSources
 			{ Attribute_Dimmer, TEXT("Dimmer (intensity)"), TEXT("How bright the fixture is, 0-100 %. The Grand Master, a playback fader and BLACKOUT scale it last."), nullptr, {} },
 			{ Attribute_Pan, TEXT("Pan"), TEXT("Horizontal turn of a moving head's yoke, in degrees either side of home."), TEXT("°"), {} },
 			{ Attribute_Tilt, TEXT("Tilt"), TEXT("Vertical turn of a moving head's head, in degrees either side of home."), TEXT("°"), {} },
+			{ Attribute_MovementSpeed, TEXT("Movement speed (MSpeed)"), TEXT("Slows a moving head's pan and tilt motors for smooth, slow moves: 0 % is the motor's full speed, 100 % the slowest (moves take about 50 times as long). Only fixtures with an MSpeed channel have it."), nullptr, {} },
 			{ Attribute_Zoom, TEXT("Zoom (beam angle)"), TEXT("The full beam angle in degrees: small is a narrow beam, large a wide wash."), TEXT("°"), {} },
 			{ Attribute_Shutter, TEXT("Shutter and strobe"), TEXT("0 is open; above 0 the shutter strobes, faster as it rises. Strobes that follow the music are limited by the flash limit (Audio panel)."), nullptr, {} },
 			{ Attribute_ColorR, TEXT("Colour mixing (RGB, RGBW, RGBA)"), TEXT("The red, green, blue (and white or amber) emitters, each 0-100 %. Mixing them makes the colour."), nullptr, { Attribute_ColorG, Attribute_ColorB, Attribute_ColorW, Attribute_ColorA, Attribute_ColorRGB } },

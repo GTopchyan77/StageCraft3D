@@ -291,6 +291,7 @@ bool FStageFixturesGdtfMappingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Legacy RGB name"), StageGdtfMapping::MapAttribute(TEXT("ColorRGB_Red")).Attribute == Attribute_ColorR);
 	TestTrue(TEXT("Gobo spin in rpm"), StageGdtfMapping::MapAttribute(TEXT("Gobo1PosRotate")).Kind == EStageGdtfValueKind::Rpm);
 	TestTrue(TEXT("Blade approximated"), StageGdtfMapping::MapAttribute(TEXT("Blade3A")).Attribute == Attribute_BladeC && StageGdtfMapping::MapAttribute(TEXT("Blade3A")).bApproximated);
+	TestTrue(TEXT("PositionMSpeed approximated"), StageGdtfMapping::MapAttribute(TEXT("PositionMSpeed")).Attribute == Attribute_MovementSpeed && StageGdtfMapping::MapAttribute(TEXT("PositionMSpeed")).bApproximated);
 	TestFalse(TEXT("Focus has no control"), StageGdtfMapping::MapAttribute(TEXT("Focus1")).Attribute.IsValid());
 	TestFalse(TEXT("Names are case-sensitive"), StageGdtfMapping::MapAttribute(TEXT("dimmer")).Attribute.IsValid());
 	TestFalse(TEXT("Second shutter is not the first"), StageGdtfMapping::MapAttribute(TEXT("Shutter2")).Attribute.IsValid());
@@ -306,7 +307,15 @@ bool FStageFixturesGdtfMappingTest::RunTest(const FString& Parameters)
 	const FStageGdtfModeLayout& Standard = Layouts[0];
 	TestTrue(FString::Printf(TEXT("Standard usable (%s)"), *FString::Join(Standard.Errors, TEXT("; "))), Standard.IsUsable());
 	TestEqual(TEXT("Standard footprint"), Standard.Footprint, 15);
-	TestTrue(TEXT("Basic usable, 3 channels"), Layouts[1].IsUsable() && Layouts[1].Footprint == 3);
+	TestTrue(TEXT("Basic usable, 4 channels"), Layouts[1].IsUsable() && Layouts[1].Footprint == 4);
+	if (const FStageGdtfLayoutChannel* MSpeed = FindChannel(Layouts[1], 4))
+	{
+		TestTrue(TEXT("PositionMSpeed drives movement speed, approximated"), MSpeed->Attribute == Attribute_MovementSpeed && MSpeed->Status == EStageGdtfChannelStatus::Approximated);
+	}
+	else
+	{
+		AddError(TEXT("Basic has no channel 4"));
+	}
 	TestTrue(TEXT("Broken refused for its DMX break"), !Layouts[2].IsUsable() && AnyContains(Layouts[2].Errors, TEXT("break")));
 
 	if (const FStageGdtfLayoutChannel* Pan = FindChannel(Standard, 1))
@@ -372,6 +381,7 @@ bool FStageFixturesGdtfMappingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Pan and tilt limits"), Caps.bHasPanTilt && Caps.PanLimits.Equals(FVector2D(-270.0, 270.0)) && Caps.TiltLimits.Equals(FVector2D(-135.0, 135.0)));
 	TestTrue(TEXT("Pan motor from RealFade and RealAcceleration"), FMath::IsNearlyEqual(Caps.PanSpeedDegPerSec, 270.f, 0.01f) && FMath::IsNearlyEqual(Caps.PanAccelDegPerSec2, 900.f, 0.1f));
 	TestTrue(TEXT("Tilt motor not given"), Caps.TiltSpeedDegPerSec == 0.f && Caps.TiltAccelDegPerSec2 == 0.f);
+	TestTrue(TEXT("Movement speed from PositionMSpeed"), Caps.bHasMovementSpeed);
 	TestTrue(TEXT("Zoom range"), Caps.BeamAngleMin == 8.f && Caps.BeamAngleMax == 40.f);
 	TestTrue(TEXT("Field ratio from the beam"), FMath::IsNearlyEqual(Caps.FieldAngleRatio, 1.5f));
 	TestTrue(TEXT("Photometrics"), Caps.LuminousFlux == 18000.f && Caps.ColorTemperatureK == 7000.f && FMath::IsNearlyEqual(Caps.LensDiameterCm, 12.f));

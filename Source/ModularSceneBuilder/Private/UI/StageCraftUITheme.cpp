@@ -36,6 +36,7 @@ UStageCraftUITheme::UStageCraftUITheme()
 	FeatureGroupColors.Add(StageCraftTags::FeatureGroup_Patch,		Hex(TEXT("FF8C42")));
 	FeatureGroupColors.Add(StageCraftTags::FeatureGroup_Dimmer,		Hex(TEXT("F5C400")));
 	FeatureGroupColors.Add(StageCraftTags::FeatureGroup_Position,	Hex(TEXT("3AA0FF")));
+	FeatureGroupColors.Add(StageCraftTags::FeatureGroup_Motion,		Hex(TEXT("7FC4FF")));
 	FeatureGroupColors.Add(StageCraftTags::FeatureGroup_Color,		Hex(TEXT("E040FB")));
 	FeatureGroupColors.Add(StageCraftTags::FeatureGroup_Beam,		Hex(TEXT("4CD964")));
 	FeatureGroupColors.Add(StageCraftTags::FeatureGroup_Audio,		Hex(TEXT("00C2C7")));
