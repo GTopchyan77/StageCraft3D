@@ -76,6 +76,9 @@ if (-not $SkipBuild) {
 		'-archive', "-archivedirectory=`"$OutputDir`""
 	)
 	if ($Clean) { $UATArgs += '-clean' }
+	# Assert-NothingLocked has made sure no editor has this project open, so a Live Coding session that blocks UBT belongs to
+	# another project's editor (another UE 5.8 project open on this machine) and cannot hold these binaries (STATE.md #144).
+	$UATArgs += '-ubtargs=-NoHotReloadFromIDE'
 
 	Write-Output "Engine:  $Engine"
 	Write-Output "Package: $Config -> $OutputDir$(if ($Clean) { ' (clean)' } else { ' (incremental)' })"

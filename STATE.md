@@ -12736,3 +12736,36 @@ All times in ms.
 - Repeat the moving bench with Kmidden closed, to see whether the first-run spike and the ~4 % moving cost hold.
 - Gevor: check in PIE or the released build that heads now sweep visibly, at believable speeds, on cue changes.
 - Cloud tests and the per-user address (#142) are still open.
+
+## #144 — Phase 69 L2 build published to itch.io (gevorg-7788/stagecraft3d-v1); packaging works while another project's editor holds Live Coding (2026-12-03)
+
+**What & why**
+- **Request.** Gevor (2026-12-03): "do L2, then publish". L2 was committed as `1b87f6c` (#143) and released to both itch.io channels, so the download carries the visible head travel.
+- **Package.** `PrepareEpicPlaytest.ps1` from `1b87f6c` printed READY `playtest-20261203-1940-1b87f6c-Windows`:
+  - offline BaseUrl, no User*.ini, none of the 6 dev-only commands in Shipping;
+  - BuildPatchTool round trip byte for byte;
+  - the installed copy ran 60 s through the stub with no crash.
+- **itch.io.**
+  - `PublishItch.ps1` pushed `windows` as a 70.12 MiB patch (90.80 % savings) → build #2583550.
+  - `butler push … StageCraft3D-Setup.exe …:windows-installer` pushed a 526.73 MiB patch → build #2583552.
+  - `butler status` shows both processed (√) on version `playtest-20261203-1940-1b87f6c-Windows`.
+  - The page visibility is unchanged (Restricted, set by Gevor on the itch.io edit page).
+- **Packaging fix (`BuildAndRunStandalone.ps1`).**
+  - The first packaging attempt failed in UBT with "Unable to build while Live Coding is active". Gevor's Kmidden editor (another UE 5.8 project) held the Live Coding lock.
+  - BuildCookRun now passes `-ubtargs=-NoHotReloadFromIDE`. This is safe: `Assert-NothingLocked` already refuses to package while any editor has this project open, so the lock can only belong to another project.
+  - Side effect of the release's `-clean`: it deletes this project's editor binaries. They were rebuilt afterwards; `RunEditor.bat` would also have offered the rebuild.
+
+**Files changed**
+- `BuildAndRunStandalone.ps1` (`-ubtargs=-NoHotReloadFromIDE`)
+- `STATE.md`: this entry.
+- #143's commit: `1b87f6c`.
+
+**Verification** (Claude, 2026-12-03)
+- The READY checks are listed above. `butler status` shows both channels √ on the new version.
+- **Not verified by eye:** that heads visibly sweep in the released build. Gevor should check this (PIE or the itch download) on a cue change.
+
+**Commit:** uncommitted (working tree).
+
+**Known issues / follow-ups**
+- Gevor: install from itch (the app or a fresh download) and check the head travel on cue changes.
+- The L2 follow-ups in #143 still apply.
